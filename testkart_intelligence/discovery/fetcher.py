@@ -106,6 +106,12 @@ class SafeFetcher:
         self._client = client
         self._clients: Dict[str, httpx.Client] = {}
 
+    def close(self) -> None:
+        """Release internally owned connections without closing an injected client."""
+        for client in self._clients.values():
+            client.close()
+        self._clients.clear()
+
     def _get_client(self, domain: Optional[str] = None) -> httpx.Client:
         if self._client is not None:
             return self._client
