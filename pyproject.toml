@@ -7,7 +7,7 @@ requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.28.0",
     "beautifulsoup4>=4.13.0",
-    "pymupdf>=1.25.0",
+    "pymupdf==1.26.6",
     "pydantic>=2.10.0",
     "pydantic-settings>=2.7.0",
     "fastapi>=0.115.0",
@@ -19,6 +19,7 @@ dependencies = [
     "python-dateutil>=2.9.0",
     "libsql==0.1.11; sys_platform != 'win32'",
     "rapidocr-onnxruntime==1.4.4; python_version < '3.13'",
+    "opencv-python==4.10.0.84; python_version < '3.13'",
     "opencv-python-headless==4.10.0.84; python_version < '3.13'",
 ]
 
