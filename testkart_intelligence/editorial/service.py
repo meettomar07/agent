@@ -1372,7 +1372,7 @@ class EditorialService:
 
         Invariants:
         - Marks fact as is_confirmed = 1 with timestamp and reviewer email.
-        - If previously marked CONTRADICTORY, changes verified_status to VERIFIED.
+        - Promotes CONTRADICTORY and UNVERIFIED facts to VERIFIED after review.
         - Records audit event.
         """
         now = datetime.now(timezone.utc)
@@ -1393,7 +1393,7 @@ class EditorialService:
                 SET is_confirmed = 1,
                     confirmed_by = ?,
                     confirmed_at = ?,
-                    verified_status = CASE WHEN verified_status = 'CONTRADICTORY' THEN 'VERIFIED' ELSE verified_status END
+                    verified_status = CASE WHEN verified_status IN ('CONTRADICTORY', 'UNVERIFIED') THEN 'VERIFIED' ELSE verified_status END
                 WHERE id = ?
                 """,
                 (reviewer_email_clean, now_iso, fact_id),

@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     TIMEZONE: str = "Asia/Kolkata"
     SCAN_HOURS: List[int] = list(range(24))  # Hourly scans every 1 hour (00:00 through 23:00 IST)
     SCAN_MINUTES: int = 0
-    ENABLE_BACKGROUND_SCHEDULER: bool = True  # Set to True for live daemon execution
+    ENABLE_BACKGROUND_SCHEDULER: bool = False  # Set to True for live daemon execution
 
     # HTTP & Crawler Settings
     REQUEST_TIMEOUT_SECONDS: float = 25.0
@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     SMTP_PORT: int = 587
 
     # AI / LLM Generation
-    AI_PROVIDER: str = Field(default="gemini", validation_alias=AliasChoices("TESTKART_AI_PROVIDER", "AI_PROVIDER"))
+    AI_PROVIDER: str = Field(default="deterministic", validation_alias=AliasChoices("TESTKART_AI_PROVIDER", "AI_PROVIDER"))
     GEMINI_API_KEY: str = Field(default="", validation_alias=AliasChoices("TESTKART_GEMINI_API_KEY", "GEMINI_API_KEY"))
     GEMINI_MODEL: str = Field(default="gemini-3-flash-preview", validation_alias=AliasChoices("TESTKART_GEMINI_MODEL", "GEMINI_MODEL"))
 

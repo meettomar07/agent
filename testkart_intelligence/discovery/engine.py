@@ -4,6 +4,8 @@ import uuid
 import re
 import time
 import logging
+import os
+import psutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -13,7 +15,7 @@ logger = logging.getLogger("testkart.discovery")
 
 from testkart_intelligence.config import settings
 from testkart_intelligence.classification.classifier import NoticeClassifier, NoticeCategory
-from testkart_intelligence.database.connection import get_db
+from testkart_intelligence.database.connection import get_db, init_db
 from testkart_intelligence.discovery.fetcher import SafeFetcher, FetchError, SoftErrorPageDetected
 from testkart_intelligence.discovery.parser import ListingParser
 from testkart_intelligence.discovery.deduplication import DeduplicationEngine, MatchType
@@ -30,28 +32,52 @@ class DiscoveryEngine:
         fetcher: Optional[SafeFetcher] = None,
     ):
         self.db_path = Path(db_path) if db_path else None
+        init_db(self.db_path)
         self.fetcher = fetcher or SafeFetcher()
         self.registry = SourceRegistryService(self.db_path)
         self.recover_orphaned_scans()
         self.check_and_record_missed_windows()
 
     def recover_orphaned_scans(self) -> int:
-        """Mark any previously running scan runs as FAILED upon process restart."""
+        """Recover stopped owners, preserving scans running in other live processes.
+
+        Legacy rows without ownership metadata retain their startup recovery behavior.
+        Process creation time distinguishes an owner from a later reuse of its PID.
+        """
         now_iso = datetime.now(timezone.utc).isoformat()
         try:
             with get_db(self.db_path) as conn:
-                cursor = conn.execute(
-                    """
-                    UPDATE scan_runs
-                    SET status = 'FAILED',
-                        completed_at = ?,
-                        error_summary = 'Process terminated before scan completion (Recovered on startup)'
-                    WHERE status = 'RUNNING'
-                    """,
-                    (now_iso,),
-                )
-                return cursor.rowcount
-        except Exception:
+                recovered = 0
+                running_scans = conn.execute(
+                    "SELECT id, owner_pid, owner_started_at FROM scan_runs WHERE status = 'RUNNING'"
+                ).fetchall()
+                for run in running_scans:
+                    if run["owner_pid"] is not None:
+                        try:
+                            owner = psutil.Process(run["owner_pid"])
+                            if (
+                                owner.is_running()
+                                and owner.status() != psutil.STATUS_ZOMBIE
+                                and owner.create_time() == run["owner_started_at"]
+                            ):
+                                continue
+                        except psutil.AccessDenied:
+                            continue
+                        except (psutil.NoSuchProcess, psutil.ZombieProcess):
+                            pass
+                    cursor = conn.execute(
+                        """
+                        UPDATE scan_runs
+                        SET status = 'FAILED', completed_at = ?,
+                            error_summary = 'Process terminated before scan completion (Recovered on startup)'
+                        WHERE id = ? AND status = 'RUNNING'
+                        """,
+                        (now_iso, run["id"]),
+                    )
+                    recovered += cursor.rowcount
+                return recovered
+        except sqlite3.OperationalError as exc:
+            logger.warning("Could not recover orphaned scans: %s", exc)
             return 0
 
     def check_and_record_missed_windows(
@@ -253,10 +279,11 @@ class DiscoveryEngine:
             conn.execute(
                 """
                 INSERT INTO scan_runs (
-                    id, scan_type, status, started_at, sources_checked, notices_found, errors_count
-                ) VALUES (?, ?, 'RUNNING', ?, 0, 0, 0)
+                    id, scan_type, status, started_at, sources_checked, notices_found, errors_count,
+                    owner_pid, owner_started_at
+                ) VALUES (?, ?, 'RUNNING', ?, 0, 0, 0, ?, ?)
                 """,
-                (scan_id, scan_type, now_iso),
+                (scan_id, scan_type, now_iso, os.getpid(), psutil.Process().create_time()),
             )
 
         sources_to_check: List[Dict[str, Any]] = []

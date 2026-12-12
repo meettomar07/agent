@@ -29,6 +29,8 @@ CREATE INDEX IF NOT EXISTS idx_sources_category ON official_sources(category);
 -- 2. Scan Runs History
 CREATE TABLE IF NOT EXISTS scan_runs (
     id TEXT PRIMARY KEY,
+    owner_pid INTEGER,
+    owner_started_at REAL,
     scan_type TEXT NOT NULL, -- 'SCHEDULED' | 'MANUAL'
     status TEXT NOT NULL,    -- 'RUNNING' | 'COMPLETED' | 'FAILED' | 'MISSED'
     started_at TEXT NOT NULL,

@@ -50,6 +50,12 @@ def get_db(db_path: Optional[Union[Path, str]] = None) -> Generator[sqlite3.Conn
 def init_db(db_path: Optional[Union[Path, str]] = None) -> None:
     """Initialize database tables and indexes from schema.sql."""
     with get_db(db_path) as conn:
+        scan_columns = {row["name"] for row in conn.execute("PRAGMA table_info(scan_runs)")}
+        if scan_columns:
+            for column, sql_type in (("owner_pid", "INTEGER"), ("owner_started_at", "REAL")):
+                if column not in scan_columns:
+                    conn.execute(f"ALTER TABLE scan_runs ADD COLUMN {column} {sql_type}")
+
         # Migration: Ensure canonical_notices has triage & recency columns if table was created earlier
         try:
             existing_cols = {row["name"] for row in conn.execute("PRAGMA table_info(canonical_notices)").fetchall()}

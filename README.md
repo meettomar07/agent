@@ -2,8 +2,28 @@
 
 A local-first, multi-agent intelligence and publishing platform for **Testkart** that discovers government examination notifications exclusively from verified official Indian government portals, extracts structured recruitment facts, verifies claims against verbatim document evidence, generates publication-ready blog drafts, and provides an audited editorial review interface for human verification, correction, approval, and mock publishing.
 
+## Local setup and review
+
+The default provider is `deterministic`, so the local dashboard and review workflow run without an API key. Background scanning starts only when explicitly enabled or launched through the scheduler command.
+
+From the repository folder on Windows, run:
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python.exe -m pip install -e .
+.venv\Scripts\python.exe -m testkart_intelligence.cli init
+.venv\Scripts\python.exe -m testkart_intelligence.cli doctor
+.venv\Scripts\python.exe -m testkart_intelligence.cli serve --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000/ for the dashboard. In another terminal, run `.venv\Scripts\python.exe -m testkart_intelligence.cli scan --source SSC` for a manual scan. For recurring scans, run `.venv\Scripts\python.exe -m testkart_intelligence.cli scheduler` in a dedicated terminal. Configure hours through `TESTKART_SCAN_HOURS` in `.env`.
+
+Inspect the original document and extracted facts before confirming or correcting a value. Regenerate the draft after reviewing facts, then review and approve its current version. Scanned documents with unavailable or low-confidence OCR remain flagged for review. Optional Gemini suggestions also require manual confirmation, and historical AI synthesis records are excluded from drafting until explicitly confirmed.
+
+Run `python -m pytest -q` for the regression suite. Tests use disposable runtime data and mocked external HTTP. Recorded source-byte checksums remain in the pilot manifest; `repository_sha256` identifies HTML snapshots stored with Git-normalized line endings.
+
 > [!IMPORTANT]
-> **Operational Status: Supervised Pilot & Release Candidate Verified.**
+> **Operational Status: Local Supervised Review.**
 > - **Live Publishing:** Strictly disabled in code and runtime configuration (`ALLOW_LIVE_PUBLISHING = False`). Only `MockPublisher` is permitted.
 > - **External Notifications:** Email dispatch is strictly disabled (`ENABLE_EMAIL_NOTIFICATIONS = False`).
 > - **Localhost Boundary:** The editorial dashboard and API are strictly bound to `127.0.0.1:8000`.
@@ -45,7 +65,7 @@ Government examination candidates in India frequently suffer from misinformation
 
 ---
 
-## 2. Current System Status & Key Metrics
+## 2. Historical Pilot Status & Key Metrics
 
 | Metric | Current Status / Value | Verified By |
 | :--- | :--- | :--- |

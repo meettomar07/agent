@@ -109,6 +109,8 @@ class WritingAgent:
                 SELECT fact_key, fact_value, corrected_value, verified_status
                 FROM extracted_facts
                 WHERE notice_version_id = ? AND verified_status IN ('VERIFIED', 'CONFIRMED')
+                  AND (extraction_method NOT IN ('AI_ENRICHED', 'HYBRID_RECRUITMENT_INTEL')
+                       OR is_confirmed = 1)
                 """,
                 (notice_version_id,),
             )

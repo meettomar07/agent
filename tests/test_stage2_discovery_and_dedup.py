@@ -2,6 +2,8 @@
 
 import pytest
 import sqlite3
+import os
+import psutil
 from pathlib import Path
 from unittest.mock import MagicMock
 import httpx
@@ -228,3 +230,33 @@ def test_discovery_engine_failed_source_logging(test_db: Path):
     upsc_src = service.get_source_by_code("UPSC")
     assert upsc_src["consecutive_failures"] >= 1
     assert upsc_src["last_error"] is not None
+
+
+def test_second_engine_preserves_live_scan_and_recovers_reused_pid(test_db):
+    """Engine construction must preserve work owned by a live process."""
+    owner_start = psutil.Process().create_time()
+    with get_db(test_db) as conn:
+        conn.executemany(
+            """INSERT INTO scan_runs (id, scan_type, status, started_at, owner_pid, owner_started_at)
+               VALUES (?, 'MANUAL', 'RUNNING', '2026-12-12T00:00:00Z', ?, ?)""",
+            [("live_scan", os.getpid(), owner_start), ("reused_pid_scan", os.getpid(), owner_start - 100)],
+        )
+    DiscoveryEngine(db_path=test_db)
+    with get_db(test_db) as conn:
+        statuses = {row["id"]: row["status"] for row in conn.execute("SELECT id, status FROM scan_runs")}
+    assert statuses["live_scan"] == "RUNNING"
+    assert statuses["reused_pid_scan"] == "FAILED"
+
+
+def test_existing_scan_table_gains_ownership_columns(tmp_path):
+    """Upgrade databases created before scan ownership was recorded."""
+    db_path = tmp_path / "legacy.db"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("""CREATE TABLE scan_runs (
+            id TEXT PRIMARY KEY, scan_type TEXT NOT NULL, status TEXT NOT NULL,
+            started_at TEXT NOT NULL, completed_at TEXT, sources_checked INTEGER DEFAULT 0,
+            notices_found INTEGER DEFAULT 0, errors_count INTEGER DEFAULT 0, error_summary TEXT)""")
+    init_db(db_path)
+    with get_db(db_path) as conn:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(scan_runs)")}
+    assert {"owner_pid", "owner_started_at"} <= columns

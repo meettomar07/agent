@@ -76,6 +76,35 @@ class VerificationAgent:
             full_text, pages, page_count = self.html_extractor.extract(html_text)
 
         with get_db(self.db_path) as conn:
+            # Serialize version allocation so retries and concurrent ingestions reuse
+            # the same immutable document version and preserve editorial corrections.
+            conn.execute("BEGIN IMMEDIATE")
+            existing = conn.execute(
+                "SELECT id FROM notice_versions WHERE notice_id = ? AND document_hash = ?",
+                (notice_id, doc_hash),
+            ).fetchone()
+            if existing:
+                stored_facts = conn.execute(
+                    "SELECT * FROM extracted_facts WHERE notice_version_id = ? ORDER BY rowid",
+                    (existing["id"],),
+                ).fetchall()
+                return existing["id"], [
+                    ExtractedFactItem(
+                        key=fact["fact_key"],
+                        value=fact["corrected_value"] or fact["fact_value"],
+                        normalized_value=None if fact["corrected_value"] else fact["normalized_value"],
+                        evidence_text=fact["evidence_text"],
+                        page_number=fact["page_number"],
+                        confidence=fact["confidence"],
+                        status=fact["verified_status"],
+                        notes=fact["verification_notes"],
+                        extraction_method=fact["extraction_method"],
+                        document_hash=doc_hash,
+                        source_url=doc_url,
+                    )
+                    for fact in stored_facts
+                ]
+
             # Fetch canonical notice metadata
             notice_row = conn.execute(
                 "SELECT id, source_id, authority_name, title, category, state FROM canonical_notices WHERE id = ?",

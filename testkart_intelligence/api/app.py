@@ -130,13 +130,6 @@ class FactConfirmRequest(BaseModel):
 
 # --- API Endpoints ---
 
-@app.get("/")
-def root_redirect():
-    """Redirect root path to editorial articles dashboard."""
-    from fastapi.responses import RedirectResponse
-    return RedirectResponse(url="/editorial/articles")
-
-
 @app.get("/api/status")
 def get_system_status() -> Dict[str, Any]:
     """Retrieve system overview metrics."""
