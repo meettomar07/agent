@@ -59,9 +59,18 @@ class DiagnosticChecker:
     """Performs strictly read-only system and environment diagnostics."""
 
     def __init__(self, db_path: Optional[Path] = None):
+        self.remote_database = db_path is None and bool(settings.DATABASE_URL)
         self.db_path = Path(db_path) if db_path else settings.DATABASE_PATH
         self.data_dir = self.db_path.parent if self.db_path else settings.DATA_DIR
         self.lock_file = self.data_dir / "scheduler.lock"
+
+    def _read_connection(self):
+        if self.remote_database:
+            from testkart_intelligence.database.connection import get_connection
+            return get_connection()
+        conn = sqlite3.connect(f"file:{self.db_path.resolve()}?mode=ro", uri=True, timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        return conn
 
     def run_all_checks(self) -> Dict[str, Any]:
         """Execute all read-only diagnostic checks and return structured results."""
@@ -184,19 +193,21 @@ class DiagnosticChecker:
         details: List[str] = []
         passed = True
 
-        if not self.db_path.exists():
+        if not self.remote_database and not self.db_path.exists():
             return {
                 "passed": False,
                 "status": "FAIL",
                 "details": [f"Database file does not exist at {self.db_path}"],
             }
 
-        details.append(f"Database path: {self.db_path} ({self.db_path.stat().st_size:,} bytes)")
+        if self.remote_database:
+            details.append("Database: shared cloud primary (direct connection)")
+        else:
+            details.append(f"Database path: {self.db_path} ({self.db_path.stat().st_size:,} bytes)")
 
         try:
             # Read-only SQLite connection
-            conn = sqlite3.connect(f"file:{self.db_path.resolve()}?mode=ro", uri=True, timeout=10.0)
-            conn.row_factory = sqlite3.Row
+            conn = self._read_connection()
             try:
                 # 1. Integrity check
                 integ_row = conn.execute("PRAGMA integrity_check;").fetchone()
@@ -253,7 +264,7 @@ class DiagnosticChecker:
         details: List[str] = []
         passed = True
 
-        if not self.db_path.exists():
+        if not self.remote_database and not self.db_path.exists():
             return {
                 "passed": False,
                 "status": "FAIL",
@@ -261,8 +272,7 @@ class DiagnosticChecker:
             }
 
         try:
-            conn = sqlite3.connect(f"file:{self.db_path.resolve()}?mode=ro", uri=True, timeout=10.0)
-            conn.row_factory = sqlite3.Row
+            conn = self._read_connection()
             try:
                 sources = conn.execute(
                     "SELECT code, name, category, enabled, official_domain FROM official_sources ORDER BY code;"

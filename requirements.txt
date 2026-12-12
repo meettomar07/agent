@@ -1,2 +1,2 @@
-# Dependencies are maintained in pyproject.toml.
--e .
+# Vercel installs the portable OCR and shared SQLite driver.
+-e .[cloud]

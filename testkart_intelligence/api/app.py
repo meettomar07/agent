@@ -39,6 +39,13 @@ jinja_editorial_env = Environment(
 )
 
 
+import os
+jinja_editorial_env.globals['storage_label'] = lambda: (
+    'Shared database' if settings.DATABASE_URL else
+    'Temporary storage — not shared' if os.environ.get('VERCEL') else 'Local database'
+)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Ensure database schema is ready, sources are seeded, and manage scheduler lifecycle."""
@@ -50,6 +57,18 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         import logging
         logging.getLogger("testkart_intelligence").warning("Database startup notice: %s", exc)
+
+    # Repair known admission false positives without overwriting human decisions.
+    from testkart_intelligence.classification.classifier import NoticeClassifier
+    import re
+    with get_db() as conn:
+        rows = conn.execute("""SELECT id, title FROM canonical_notices WHERE classification = 'RECRUITMENT_NOTIFICATION'
+            AND id NOT IN (SELECT entity_id FROM audit_events WHERE action = 'NOTICE_FLAGGED_FOR_REVIEW')""").fetchall()
+        for row in rows:
+            if any(re.search(pattern, row['title'], re.I) for pattern in NoticeClassifier.KEYWORDS_ADMISSION):
+                category = NoticeClassifier.classify(title=row['title'])
+                if category.value == 'ADMISSION_OR_ENTRANCE_EXAM':
+                    conn.execute("UPDATE canonical_notices SET classification = ? WHERE id = ?", (category.value, row['id']))
 
     scheduler = None
     # Never start background loop thread inside serverless execution contexts
@@ -131,6 +150,15 @@ class FactConfirmRequest(BaseModel):
 
 # --- API Endpoints ---
 
+@app.middleware("http")
+async def disable_dynamic_cache(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "private, no-store, max-age=0"
+    response.headers["CDN-Cache-Control"] = "no-store"
+    response.headers["Vercel-CDN-Cache-Control"] = "no-store"
+    return response
+
+
 @app.get("/api/status")
 def get_system_status() -> Dict[str, Any]:
     """Retrieve system overview metrics."""
@@ -152,6 +180,9 @@ def get_system_status() -> Dict[str, Any]:
             "qa_passed": qa_passed,
             "approved": approved,
         },
+        "storage": {"backend": "turso" if settings.DATABASE_URL else "sqlite",
+                    "shared": bool(settings.DATABASE_URL),
+                    "ephemeral": bool(os.environ.get('VERCEL') and not settings.DATABASE_URL)},
         "live_publishing_enabled": False,  # Hard guard
     }
 
@@ -240,7 +271,7 @@ def api_scan_recruitment_source(source_code: str, request: Request) -> Dict[str,
     sources = {source["code"]: source for source in recruitment_scan_sources()}
     if source_code not in sources:
         raise HTTPException(status_code=404, detail="Enabled, verified official source not found")
-    fetcher = SafeFetcher(timeout=min(settings.REQUEST_TIMEOUT_SECONDS, 10.0), max_retries=2)
+    fetcher = SafeFetcher(timeout=min(settings.REQUEST_TIMEOUT_SECONDS, 20.0), max_retries=2)
     try:
         result = DiscoveryEngine(fetcher=fetcher).run_scan(
             scan_type="MANUAL", source_code=source_code,
@@ -490,6 +521,7 @@ def editorial_notices_view(
         current_view=view,
         metrics=metrics,
         notices=notices,
+        authorities=SourceRegistryService().list_sources(),
         filter_authority=authority or "",
         filter_category=category or "",
         filter_recency=recency or "",
@@ -683,11 +715,14 @@ def download_local_document(version_id: str, request: Request):
             raise HTTPException(status_code=404, detail="Document version not found")
 
         safe_path = is_safe_document_path(row["storage_path"])
+        if not safe_path and conn.execute('SELECT 1 FROM document_archives WHERE document_hash = ?', (row['document_hash'],)).fetchone():
+            from testkart_intelligence.database.documents import restore_document
+            try:
+                safe_path = restore_document(conn, row['document_hash'])
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail=str(exc))
         if not safe_path:
-            raise HTTPException(
-                status_code=404,
-                detail="Official document file not present on local disk or outside allowed storage directory",
-            )
+            raise HTTPException(status_code=404, detail="Official document file not present on local disk or outside allowed storage directory")
 
         media_type = "application/pdf" if row["document_type"] == "PDF" else "text/html"
         filename = f"{version_id}_{row['document_hash'][:8]}.{row['document_type'].lower()}"

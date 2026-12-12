@@ -273,8 +273,62 @@ class TesseractOcrEngine(OcrEngineInterface):
             return StubOcrEngine().extract_text_from_scanned_pdf(pdf_bytes)
 
 
+class RapidOcrEngine(OcrEngineInterface):
+    """Portable CPU OCR with packaged models, requiring no Tesseract binary."""
+
+    def __init__(self):
+        try:
+            import rapidocr_onnxruntime  # Verify native dependencies can actually load.
+            self.available = True
+        except (ImportError, OSError):
+            self.available = False
+
+    def ocr_page_pixmap(self, pixmap, page_num=1):
+        if not self.available:
+            return StubOcrEngine().ocr_page_pixmap(pixmap, page_num)
+        try:
+            records, _ = _rapid_engine()(pixmap.tobytes('png'))
+            records = records or []
+            text = '\n'.join(str(record[1]) for record in records).strip()
+            text = re.sub(r'(?i)\b(\d{1,2})(January|February|March|April|May|June|July|August|September|October|November|December)(20\d{2})\b', r'\1 \2 \3', text)
+            text = re.sub(r'\bPUBLICNOTICE\b', 'PUBLIC NOTICE', text)
+            recognition = sum(float(record[2]) for record in records) / len(records) if records else 0.0
+            confidence = min(compute_ocr_confidence(text), recognition)
+            # The packaged recognizer is for English/Chinese, not Hindi scripts.
+            letters = [character for character in text if character.isalpha()]
+            if letters and sum(not c.isascii() for c in letters) / len(letters) > 0.15:
+                confidence = min(confidence, 0.4)
+            return {'page_number': page_num, 'text': text, 'is_scanned': True,
+                    'ocr_confidence': round(confidence, 3),
+                    'requires_human_verification': confidence < 0.60,
+                    'ocr_notes': 'Portable ONNX OCR; English model; verify against the original page'}
+        except Exception as exc:
+            logger.warning('Portable OCR failed: %s', type(exc).__name__)
+            return StubOcrEngine().ocr_page_pixmap(pixmap, page_num)
+
+    def extract_text_from_scanned_pdf(self, pdf_bytes):
+        import pymupdf
+        with pymupdf.open(stream=pdf_bytes, filetype='pdf') as doc:
+            return [self.ocr_page_pixmap(page.get_pixmap(dpi=150, alpha=False), index + 1)
+                    for index, page in enumerate(doc)]
+
+
+from functools import lru_cache
+
+
+@lru_cache(maxsize=1)
+def _rapid_engine():
+    from rapidocr_onnxruntime import RapidOCR
+    return RapidOCR(intra_op_num_threads=1, inter_op_num_threads=1)
+
+
 def get_default_ocr_engine() -> OcrEngineInterface:
-    """Return an instance of the best available local OCR engine."""
+    """Select a configured OCR engine, with portable CPU fallback on Vercel."""
+    from testkart_intelligence.config import settings
+    if settings.OCR_ENGINE == 'stub':
+        return StubOcrEngine()
+    if settings.OCR_ENGINE == 'rapid':
+        return RapidOcrEngine()
     try:
         engine = WindowsMediaOcrEngine()
         if engine.available:
@@ -284,6 +338,13 @@ def get_default_ocr_engine() -> OcrEngineInterface:
 
     try:
         engine = TesseractOcrEngine()
+        if engine.available:
+            return engine
+    except Exception:
+        pass
+
+    try:
+        engine = RapidOcrEngine()
         if engine.available:
             return engine
     except Exception:

@@ -40,7 +40,7 @@ class EditorialService:
     """Manages dashboard data, notice evidence auditing, draft editing, and approval safeguards."""
 
     def __init__(self, db_path: Optional[Path] = None):
-        self.db_path = db_path or settings.DATABASE_PATH
+        self.db_path = db_path
 
     # --- 1. Dashboard Metrics and Views ---
 
@@ -416,6 +416,8 @@ class EditorialService:
             if latest_v and latest_v.get("storage_path"):
                 safe_path = is_safe_document_path(latest_v["storage_path"])
                 safe_file_available = safe_path is not None
+                if not safe_file_available:
+                    safe_file_available = conn.execute("SELECT 1 FROM document_archives WHERE document_hash = ?", (latest_v['document_hash'],)).fetchone() is not None
 
             # Readability & OCR warnings
             readability_warnings: List[str] = []

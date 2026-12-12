@@ -21,6 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ocr = ["pytesseract>=0.3.13", "Pillow>=10.0.0"]
+cloud = ["libsql==0.1.11", "rapidocr-onnxruntime==1.4.4", "opencv-python-headless==4.10.0.84"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

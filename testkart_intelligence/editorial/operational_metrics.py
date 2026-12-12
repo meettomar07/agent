@@ -18,7 +18,7 @@ class OperationalMetricsService:
     """Computes daily and cumulative operational metrics for supervised operational pilots."""
 
     def __init__(self, db_path: Optional[Path] = None):
-        self.db_path = db_path or settings.DATABASE_PATH
+        self.db_path = db_path
 
     def get_cumulative_metrics(
         self,

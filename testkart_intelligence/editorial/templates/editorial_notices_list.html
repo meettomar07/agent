@@ -38,12 +38,10 @@
     <div>
       <label style="font-size: 0.78rem; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 0.25rem;">Authority</label>
       <select name="authority" style="font-size: 0.82rem; padding: 0.4rem 0.6rem;">
-        <option value="">All Authorities (5)</option>
-        <option value="UPSC" {% if filter_authority == 'UPSC' %}selected{% endif %}>UPSC</option>
-        <option value="SSC" {% if filter_authority == 'SSC' %}selected{% endif %}>SSC</option>
-        <option value="NTA" {% if filter_authority == 'NTA' %}selected{% endif %}>NTA</option>
-        <option value="UPPSC" {% if filter_authority == 'UPPSC' %}selected{% endif %}>UPPSC</option>
-        <option value="TNPSC" {% if filter_authority == 'TNPSC' %}selected{% endif %}>TNPSC</option>
+        <option value="">All Authorities ({{ authorities | length }})</option>
+        {% for source in authorities %}
+        <option value="{{ source.code }}" {% if filter_authority == source.code %}selected{% endif %}>{{ source.code }} — {{ source.name }}</option>
+        {% endfor %}
       </select>
     </div>
 

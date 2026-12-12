@@ -1,6 +1,6 @@
 # Testkart Exam News Agent
 
-A local Python agent that monitors official Indian exam portals, extracts evidence-backed facts, creates article drafts, and provides a dashboard for manual review and approval.
+A Python agent for Vercel or local use that monitors official Indian exam portals, extracts evidence-backed facts, creates article drafts, and provides a dashboard for manual review and approval.
 
 It covers recruitment, admit cards and city slips, results, answer keys, cut-offs, schedules, syllabus and eligibility exams. The default deterministic workflow needs no API key. Publishing is mock-only and email delivery is disabled.
 
@@ -19,7 +19,7 @@ Copy-Item .env.example .env
 
 Open http://127.0.0.1:8000/. On Linux or macOS, use `python3 -m venv .venv` and `.venv/bin/python` in place of the Windows interpreter path.
 
-A fresh installation starts with an empty catalog. Runtime databases and downloaded documents are created locally and excluded from Git. If updating an existing installation, back up your `data/` folder before pulling this cleanup, then keep using your existing database through the paths in `.env`.
+A fresh installation starts with an empty catalog. Local runtime files are excluded from Git. On Vercel, connect a shared Turso database as described in the deployment notes. If updating an existing installation, back up your `data/` folder before pulling this cleanup, then keep using your existing database through the paths in `.env`.
 
 ## Daily use
 
@@ -61,7 +61,9 @@ Historical reports, generated evaluations and one-off debugging scripts have bee
 
 Copy `.env.example` to `.env` and edit only the settings you need. `TESTKART_RECRUITMENT_ONLY_MODE=False` includes all supported exam-news types. Optional Gemini suggestions require an API key, source evidence and manual confirmation.
 
-For Tesseract OCR, install the Tesseract application on PATH and run:
+Vercel installs the cloud extra with portable English OCR. Low-confidence and unsupported-script documents still need review.
+
+For local Tesseract OCR, install the Tesseract application on PATH and run:
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -e ".[ocr]"

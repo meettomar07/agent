@@ -266,3 +266,18 @@ CREATE TABLE IF NOT EXISTS system_metadata (
     value TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+
+-- Durable official source archive, shared by all serverless instances.
+CREATE TABLE IF NOT EXISTS document_archives (
+    document_hash TEXT PRIMARY KEY,
+    document_type TEXT NOT NULL CHECK(document_type IN ('PDF', 'HTML')),
+    size_bytes INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS document_chunks (
+    document_hash TEXT NOT NULL REFERENCES document_archives(document_hash) ON DELETE CASCADE,
+    chunk_number INTEGER NOT NULL,
+    content BLOB NOT NULL,
+    PRIMARY KEY(document_hash, chunk_number)
+);
