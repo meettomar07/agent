@@ -35,7 +35,7 @@ class HtmlDocumentExtractor:
 
         # Extract HTML tables
         html_tables = []
-        for t_idx, tbl in enumerate(soup.find_all("table")):
+        for t_idx, tbl in enumerate((main or soup).find_all("table")):
             rows = []
             for tr in tbl.find_all("tr"):
                 cells = [cell.get_text(separator=" ", strip=True) for cell in tr.find_all(["th", "td"])]

@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     DATABASE_PATH: Path = DATA_DIR / "testkart.db"
 
     # Discovery Scope & Filtering
-    RECRUITMENT_ONLY_MODE: bool = True  # Restrict discovery & feeds strictly to job recruitment notifications
+    RECRUITMENT_ONLY_MODE: bool = False  # Include candidate-facing exam news and recruitment updates
 
     # Scheduling
     TIMEZONE: str = "Asia/Kolkata"

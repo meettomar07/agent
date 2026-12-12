@@ -1,6 +1,7 @@
 """Multi-factor notice deduplication and revision detection."""
 
 import sqlite3
+import re
 from enum import Enum
 from typing import Any, Dict, Optional, Tuple
 
@@ -43,17 +44,28 @@ class DeduplicationEngine:
         )
         existing_notice = cursor.fetchone()
 
-        # Check 2: Match by notice number under same authority if notice_number exists
-        if not existing_notice and notice_number:
-            cursor = self.conn.execute(
-                """
-                SELECT id, notice_number, title
-                FROM canonical_notices
-                WHERE source_id = ? AND notice_number = ? AND notice_number != ''
-                """,
-                (source_id, notice_number),
-            )
-            existing_notice = cursor.fetchone()
+        # Advertisement numbers are shared by results, interviews and corrigenda.
+        # An alternate URL needs the same document hash or a matching title as well.
+        if not existing_notice and new_doc_hash:
+            existing_notice = self.conn.execute(
+                """SELECT cn.id, cn.notice_number, cn.title
+                   FROM canonical_notices cn JOIN notice_versions nv ON nv.notice_id = cn.id
+                   WHERE cn.source_id = ? AND nv.document_hash = ? LIMIT 1""",
+                (source_id, new_doc_hash),
+            ).fetchone()
+        if not existing_notice and title:
+            clean_title = re.sub(r"[^\w]+", " ", title.lower()).strip()
+            clean_number = re.sub(r"[^a-z0-9]", "", (notice_number or "").lower())
+            for candidate in self.conn.execute(
+                "SELECT id, notice_number, title FROM canonical_notices WHERE source_id = ?",
+                (source_id,),
+            ).fetchall():
+                candidate_title = re.sub(r"[^\w]+", " ", candidate["title"].lower()).strip()
+                candidate_number = re.sub(r"[^a-z0-9]", "", (candidate["notice_number"] or "").lower())
+                compatible_number = not clean_number or not candidate_number or clean_number == candidate_number
+                if len(clean_title) >= 15 and clean_title == candidate_title and compatible_number:
+                    existing_notice = candidate
+                    break
 
         # If no existing notice found, this is completely new
         if not existing_notice:

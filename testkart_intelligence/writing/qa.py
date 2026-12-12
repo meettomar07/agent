@@ -41,11 +41,14 @@ class QualityAssuranceAgent:
                 """
                 SELECT av.id as version_id, av.article_id, av.content_markdown, av.title,
                        ba.canonical_notice_id, cn.authority_name, cn.normalized_url,
-                       cn.classification, cn.status as notice_status, nv.raw_text, nv.document_type
+                       cn.classification, cn.status as notice_status, nv.raw_text, nv.document_type, av.generated_by
                 FROM article_versions av
                 JOIN blog_articles ba ON av.article_id = ba.id
                 JOIN canonical_notices cn ON ba.canonical_notice_id = cn.id
-                LEFT JOIN notice_versions nv ON nv.notice_id = cn.id
+                LEFT JOIN notice_versions nv ON nv.id = COALESCE(
+                    (SELECT notice_version_id FROM article_sources WHERE article_version_id = av.id AND role = 'PRIMARY'),
+                    (SELECT id FROM notice_versions WHERE notice_id = cn.id ORDER BY version_number DESC LIMIT 1)
+                )
                 WHERE av.id = ?
                 ORDER BY nv.version_number DESC
                 LIMIT 1
@@ -72,9 +75,14 @@ class QualityAssuranceAgent:
                        ef.extraction_method, ef.is_confirmed
                 FROM extracted_facts ef
                 JOIN notice_versions nv ON ef.notice_version_id = nv.id
-                WHERE nv.notice_id = ?
+                WHERE nv.id IN (SELECT notice_version_id FROM article_sources WHERE article_version_id = ?)
+                   OR (NOT EXISTS (SELECT 1 FROM article_sources WHERE article_version_id = ?)
+                       AND nv.id = (SELECT id FROM notice_versions WHERE notice_id = ? ORDER BY version_number DESC LIMIT 1))
+                ORDER BY CASE WHEN nv.id IN (
+                    SELECT notice_version_id FROM article_sources WHERE article_version_id = ? AND role = 'PRIMARY'
+                ) THEN 1 ELSE 0 END
                 """,
-                (row["canonical_notice_id"],),
+                (article_version_id, article_version_id, row["canonical_notice_id"], article_version_id),
             )
             facts = {f["fact_key"]: dict(f) for f in facts_cursor.fetchall()}
             # Historical synthesis records require an explicit editorial confirmation.
@@ -307,6 +315,47 @@ class QualityAssuranceAgent:
             )
 
             # Check 8: Markdown formatting structure
+            if row['generated_by'] == 'deterministic_template' and classification not in (
+                'INTERNAL_CIRCULAR', 'DEPUTATION_NOTICE', 'ADMINISTRATIVE_ANNOUNCEMENT', 'OTHER_ANNOUNCEMENT'
+            ):
+                layout_review = conn.execute(
+                    """SELECT COUNT(*) FROM extracted_facts ef WHERE ef.fact_key = 'article_section_review'
+                       AND ef.verified_status NOT IN ('VERIFIED', 'CONFIRMED')
+                       AND ef.notice_version_id IN (SELECT notice_version_id FROM article_sources WHERE article_version_id = ?)""",
+                    (article_version_id,),
+                ).fetchone()[0]
+                checks.append(QACheckItem(
+                    rule_name='rule_source_table_layout', passed=layout_review == 0, severity='ERROR',
+                    message='Source tables retained safely' if not layout_review else
+                        'Source tables need manual reconstruction and confirmation before approval.',
+                ))
+                supported_details = [
+                    fact for key, fact in facts.items()
+                    if key not in ('recruiting_authority', 'official_source_url', 'notice_number', 'publication_date', 'document_readability')
+                    and fact['verified_status'] in ('VERIFIED', 'CONFIRMED')
+                ]
+                has_source_section = any(
+                    key.startswith('content_') and len(fact['fact_value'].strip()) >= 60
+                    and fact['verified_status'] in ('VERIFIED', 'CONFIRMED')
+                    for key, fact in facts.items()
+                )
+                schedule_fact = facts.get('exam_date', {})
+                has_verified_schedule = (
+                    classification == 'EXAM_DATE_ANNOUNCEMENT'
+                    and schedule_fact.get('verified_status') in ('VERIFIED', 'CONFIRMED')
+                )
+                substance_ok = has_source_section or len(supported_details) >= 3 or has_verified_schedule or classification == 'CANCELLATION_NOTICE'
+                checks.append(QACheckItem(
+                    rule_name='rule_news_substance', passed=substance_ok, severity='ERROR',
+                    message='Source-backed article details present' if substance_ok else
+                        'Draft contains too little verified detail. Research the official notice and linked recruitment documents before approval.',
+                ))
+                checks.append(QACheckItem(
+                    rule_name='rule_no_unresolved_schedule',
+                    passed='Requires Editor Review' not in markdown or classification == 'CANCELLATION_NOTICE',
+                    severity='ERROR', message='Draft schedule needs source verification' if 'Requires Editor Review' in markdown else 'Schedule contains sourced values',
+                ))
+
             has_headings = bool(re.search(r"^##\s+", markdown, re.MULTILINE))
             has_structure = has_headings and ("|" in markdown or "-" in markdown)
             checks.append(

@@ -168,7 +168,7 @@ def list_sources(
 
 @app.post("/api/sources/enable-all-india")
 def enable_all_india_sources() -> Dict[str, Any]:
-    """Enable all verified Pan-India official job recruitment portals (excludes entrance-only agencies)."""
+    """Enable verified official portals for the configured exam-news scope."""
     service = SourceRegistryService()
     return service.enable_all_india_recruitment_sources()
 
@@ -203,7 +203,7 @@ def list_scans(limit: int = 20) -> List[Dict[str, Any]]:
 @app.post("/api/scans/run")
 def trigger_scan(
     source_code: Optional[str] = None,
-    recruitment_only: bool = True,
+    recruitment_only: bool = False,
 ) -> Dict[str, Any]:
     """Manually run discovery scan across official Pan-India recruitment sources."""
     engine = DiscoveryEngine()
@@ -412,7 +412,7 @@ def editorial_dashboard(request: Request):
 @app.get("/editorial/notices", response_class=HTMLResponse)
 def editorial_notices_view(
     request: Request,
-    view: str = "all",
+    view: str = "news",
     authority: Optional[str] = None,
     category: Optional[str] = None,
     recency: Optional[str] = None,
@@ -556,6 +556,20 @@ def api_editorial_ingest_notice(notice_id: str, request: Request) -> Dict[str, A
         }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Ingestion failed: {exc}")
+
+
+@app.post("/api/editorial/notices/{notice_id}/draft")
+def api_editorial_generate_draft(notice_id: str, request: Request) -> Dict[str, Any]:
+    """Create a new source-backed draft version and run QA before human review."""
+    validate_editorial_request(request)
+    try:
+        article_id, version_id, content_hash = WritingAgent().draft_article(notice_id)
+        passed, score, _ = QualityAssuranceAgent().inspect_and_evaluate(version_id)
+        return {"article_id": article_id, "version_id": version_id,
+                "content_hash": content_hash, "qa_passed": passed, "qa_score": score,
+                "status": "AWAITING_HUMAN_REVIEW"}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.get("/editorial/articles", response_class=HTMLResponse)

@@ -174,6 +174,19 @@ class EditorialService:
                 where_conditions.append("cn.recency_status = 'CURRENT'")
             elif view == "recruitment":
                 where_conditions.append("cn.classification = 'RECRUITMENT_NOTIFICATION'")
+            elif view == "news":
+                from zoneinfo import ZoneInfo
+                from testkart_intelligence.discovery.engine import DiscoveryEngine
+                categories = sorted(category.value for category in DiscoveryEngine.NEWS_CATEGORIES)
+                where_conditions.append("cn.classification IN (" + ",".join("?" for _ in categories) + ")")
+                params.extend(categories)
+                today = datetime.now(ZoneInfo(settings.TIMEZONE)).date()
+                where_conditions.append("""(
+                    date(cn.published_date) BETWEEN date(?) AND date(?)
+                    OR (cn.classification = 'RECRUITMENT_NOTIFICATION' AND date(cn.application_end_date) >= date(?))
+                )""")
+                params.extend([(today - timedelta(days=60)).isoformat(), today.isoformat(), today.isoformat()])
+                where_conditions.append("cn.triage_flag != 'PROPOSED_DUPLICATE'")
 
             # Multi-field filters
             if authority and authority.strip() and authority.upper() != "ALL":
@@ -220,7 +233,7 @@ class EditorialService:
                 JOIN official_sources os ON os.id = cn.source_id
                 LEFT JOIN blog_articles ba ON ba.canonical_notice_id = cn.id
                 {where_clause}
-                ORDER BY cn.first_discovered_at DESC
+                ORDER BY COALESCE(cn.published_date, cn.application_start_date, cn.first_discovered_at) DESC
                 LIMIT ? OFFSET ?
             """
             params.extend([limit, offset])
@@ -804,6 +817,11 @@ class EditorialService:
             )
 
             # 5. Safeguard: Invalidate prior approvals on edit!
+            conn.execute(
+                """INSERT INTO article_sources (article_version_id, notice_version_id, role)
+                   SELECT ?, notice_version_id, role FROM article_sources WHERE article_version_id = ?""",
+                (new_v_id, expected_version_id),
+            )
             conn.execute(
                 """
                 UPDATE approval_records

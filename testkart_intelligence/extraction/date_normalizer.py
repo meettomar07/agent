@@ -74,6 +74,11 @@ class DateNormalizer:
             return None
 
         cleaned = cls.clean_ocr_date_string(raw_date_str)
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:[T ].*)?", cleaned):
+            try:
+                return datetime.fromisoformat(cleaned.replace('Z', '+00:00')).date().isoformat()
+            except ValueError:
+                return None
 
         # 1. Check for Month YYYY: e.g. "December 2026" or "Dec 2026"
         m_month_year = re.match(
@@ -119,12 +124,21 @@ class DateNormalizer:
                     pass
 
         # 4. Fallback to python-dateutil with dayfirst=True
+        # A year alone must never acquire the execution day's month and day.
+        has_named_month = any(word.lower() in cls.MONTH_MAP for word in re.findall(r'[A-Za-z]+', cleaned))
+        if not m_dmy and not has_named_month:
+            return None
         try:
             # Strip procedural trailing text like "(23:50 Hours)" or "upto 5:00 PM"
             time_stripped = re.sub(r"\(?[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?\s*(?:AM|PM|hrs|hours|pm|am)?\)?", "", cleaned, flags=re.IGNORECASE)
             time_stripped = re.sub(r"\b(?:upto|up\s*to|till|at)\s*.*$", "", time_stripped, flags=re.IGNORECASE).strip()
-            parsed = date_parser.parse(time_stripped, dayfirst=True, fuzzy=True)
+            parsed = date_parser.parse(time_stripped, dayfirst=True, fuzzy=True, default=datetime(2000, 1, 1))
+            alternate = date_parser.parse(time_stripped, dayfirst=True, fuzzy=True, default=datetime(2001, 2, 2))
+            if parsed.year != alternate.year or parsed.month != alternate.month:
+                return None
             if 2000 <= parsed.year <= 2099:
+                if parsed.day != alternate.day:
+                    return parsed.strftime("%Y-%m")
                 return parsed.strftime("%Y-%m-%d")
         except Exception:
             pass
@@ -161,7 +175,7 @@ class DateNormalizer:
         # Date fields
         if any(dk in fact_key for dk in [
             "start_date", "end_date", "deadline", "publication_date",
-            "admit_card", "result_date", "reference_date", "exam_date"
+            "admit_card", "result_date", "reference_date", "exam_date", "intimation_date"
         ]):
             if " to " in val or " - " in val:
                 return cls.normalize_date_range(val)

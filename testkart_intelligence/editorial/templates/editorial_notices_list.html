@@ -14,6 +14,7 @@
     </span>
   </div>
   <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+    <a href="/editorial/notices?view=news" class="btn {% if current_view == 'news' %}btn-primary{% else %}btn-outline{% endif %}">Latest Exam News</a>
     <a href="/editorial/notices?view=all" class="btn {% if current_view == 'all' %}btn-primary{% else %}btn-outline{% endif %}">All ({{ metrics.total_notices }})</a>
     <a href="/editorial/notices?view=current" class="btn {% if current_view == 'current' %}btn-success{% else %}btn-outline{% endif %}" style="{% if current_view != 'current' %}border-color: #86efac; color: #166534;{% endif %}">
       Current Opportunities ({{ metrics.current_opportunities }})
@@ -24,6 +25,10 @@
     <a href="/editorial/notices?view=blocked" class="btn {% if current_view == 'blocked' %}btn-danger{% else %}btn-outline{% endif %}">Blocked ({{ metrics.blocked_total }})</a>
   </div>
 </div>
+
+{% if current_view == 'news' %}
+<p class="text-muted">Recent dated updates and active application windows appear here. Use All to review undated notices and historical records.</p>
+{% endif %}
 
 <!-- Multi-Field Filter Bar -->
 <div class="card" style="margin-bottom: 1.25rem; background: #ffffff; border: 1px solid var(--border);">
@@ -183,7 +188,7 @@
               </div>
             {% endif %}
           {% else %}
-            <span style="font-size: 0.75rem; color: var(--text-muted);">Clean</span>
+            <span style="font-size: 0.75rem; color: var(--text-muted);">{% if n.version_count == 0 %}Needs verification{% else %}No flags{% endif %}</span>
           {% endif %}
         </td>
         <td>

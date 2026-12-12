@@ -2,6 +2,20 @@
 
 A local-first, multi-agent intelligence and publishing platform for **Testkart** that discovers government examination notifications exclusively from verified official Indian government portals, extracts structured recruitment facts, verifies claims against verbatim document evidence, generates publication-ready blog drafts, and provides an audited editorial review interface for human verification, correction, approval, and mock publishing.
 
+## Exam-news editorial output
+
+Discovery includes recruitment, admit cards and city slips, results, answer keys, cut-offs, syllabus, eligibility examinations, cancellations and schedule changes. Set `TESTKART_RECRUITMENT_ONLY_MODE=False` in an existing `.env` to use this scope. `sources enable-all-india` includes verified entrance-exam portals in this mode.
+
+Drafts retain post-wise tables and labelled sections from the official document, including qualifications, fees, age rules, exam pattern, syllabus, salary and candidate instructions. Each section links to its source page. A recruitment notice linked by a sufficiently confident official reference can supply verified background for a later update. Draft versions record the exact primary and background source versions, including after human edits.
+
+Missing details remain for editorial research. Application mode, selection stages, syllabus, allowances and notification dates are no longer filled with generic claims. Automated drafts with insufficient verified detail fail QA. The notice catalog opens with recent dated exam news; undated and historical records remain available through All.
+
+After updating an existing checkout, run `python -m testkart_intelligence.cli init` followed by `python -m testkart_intelligence.cli triage` to refresh stored classifications and date relevance. Triage preserves reviewer flags and proposed classifications and does not delete records.
+
+Review the [archived article previews](examples/exam_news/README.md) for actual output and remaining editorial work. Complex PDF layouts block automatic approval.
+
+Optional local OCR requires the Tesseract application on PATH, plus `pip install -e ".[ocr]"`. Windows Media OCR remains available when its runtime is installed. Unreadable documents are flagged for review.
+
 ## Local setup and review
 
 The default provider is `deterministic`, so the local dashboard and review workflow run without an API key. Background scanning starts only when explicitly enabled or launched through the scheduler command.
@@ -18,7 +32,7 @@ py -m venv .venv
 
 Open http://127.0.0.1:8000/ for the dashboard. In another terminal, run `.venv\Scripts\python.exe -m testkart_intelligence.cli scan --source SSC` for a manual scan. For recurring scans, run `.venv\Scripts\python.exe -m testkart_intelligence.cli scheduler` in a dedicated terminal. Configure hours through `TESTKART_SCAN_HOURS` in `.env`.
 
-Inspect the original document and extracted facts before confirming or correcting a value. Regenerate the draft after reviewing facts, then review and approve its current version. Scanned documents with unavailable or low-confidence OCR remain flagged for review. Optional Gemini suggestions also require manual confirmation, and historical AI synthesis records are excluded from drafting until explicitly confirmed.
+Inspect the original document and extracted facts before confirming or correcting a value. Use **Generate Draft** or **Generate New Draft Version** on the notice evidence page after reviewing facts, then review and approve the current article version. Re-ingest older notices to add newly supported source sections while preserving corrections. Scanned documents with unavailable or low-confidence OCR remain flagged for review. Optional Gemini suggestions also require manual confirmation, and historical AI synthesis records are excluded from drafting until explicitly confirmed.
 
 Run `python -m pytest -q` for the regression suite. Tests use disposable runtime data and mocked external HTTP. Recorded source-byte checksums remain in the pilot manifest; `repository_sha256` identifies HTML snapshots stored with Git-normalized line endings.
 
@@ -66,6 +80,8 @@ Government examination candidates in India frequently suffer from misinformation
 ---
 
 ## 2. Historical Pilot Status & Key Metrics
+
+The figures below are retained historical repository claims. They do not describe this release validation or establish that the current changes were tested on Windows.
 
 | Metric | Current Status / Value | Verified By |
 | :--- | :--- | :--- |

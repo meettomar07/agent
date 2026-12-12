@@ -108,13 +108,12 @@ def normalize_notice_url(raw_url: str, base_url: str) -> str:
 def extract_advt_number(text: str) -> Optional[str]:
     """Attempt to extract official notice or advertisement number from title/context."""
     for pattern in ADVT_PATTERNS:
-        match = re.search(pattern, text, re.IGNORECASE)
-        if match:
+        for match in re.finditer(pattern, text, re.IGNORECASE):
             candidate = match.group(1).strip(" .:-")
             # Ensure candidate is not merely a date like 25/11/2024
             if re.match(r"^\d{1,2}[/-]\d{1,2}[/-]\d{4}$", candidate):
                 continue
-            if len(candidate) >= 3:
+            if len(candidate) >= 3 and re.search(r"\d", candidate):
                 return candidate
     return None
 

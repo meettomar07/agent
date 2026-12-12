@@ -41,7 +41,7 @@ def compute_ocr_confidence(text: str, lines: Optional[List[Dict[str, Any]]] = No
         return 0.0
 
     # Proportion of words containing alphabetic letters
-    word_has_letter = sum(1 for w in words if re.search(r"[a-zA-Z]", w))
+    word_has_letter = sum(1 for w in words if any(c.isalpha() for c in w))
     word_validity = word_has_letter / len(words)
 
     # Official terminology bonus for public recruitment/examination domains
@@ -57,7 +57,7 @@ def compute_ocr_confidence(text: str, lines: Optional[List[Dict[str, Any]]] = No
     term_bonus = min(0.20, (matched_terms / max(1, len(words))) * 2.0)
 
     # Penalty for excessive non-alphanumeric noise strings (e.g. repeated symbols)
-    noise_words = sum(1 for w in words if len(w) > 3 and not re.search(r"[aeiouAEIOU0-9]", w))
+    noise_words = sum(1 for w in words if w.isascii() and len(w) > 3 and not re.search(r"[aeiouAEIOU0-9]", w))
     noise_penalty = min(0.30, (noise_words / max(1, len(words))) * 1.5)
 
     raw_score = (char_validity * 0.50) + (word_validity * 0.30) + term_bonus - noise_penalty
@@ -219,8 +219,9 @@ class TesseractOcrEngine(OcrEngineInterface):
     def _check_availability(self) -> None:
         try:
             import pytesseract
+            pytesseract.get_tesseract_version()
             self.available = True
-        except ImportError:
+        except (ImportError, OSError):
             self.available = False
 
     def ocr_page_pixmap(self, pixmap: Any, page_num: int = 1) -> Dict[str, Any]:
