@@ -12,7 +12,7 @@
   <div class="stat-card" style="border-left: 4px solid #64748b;">
     <div class="stat-label">Historical Portal Archives</div>
     <div class="stat-value" style="color: #64748b;">{{ metrics.historical_notices }}</div>
-    <div class="stat-sub">Archived 2018–2025 portal records (73.5%)</div>
+    <div class="stat-sub">Historical records discovered on official portals</div>
   </div>
   <div class="stat-card" style="border-left: 4px solid var(--warning);">
     <div class="stat-label">Expired Notices</div>
@@ -22,7 +22,7 @@
   <div class="stat-card">
     <div class="stat-label">Total Discovered</div>
     <div class="stat-value">{{ metrics.total_notices }}</div>
-    <div class="stat-sub">Across 5 approved official authorities</div>
+    <div class="stat-sub">Across enabled official authorities</div>
   </div>
   <div class="stat-card" style="border-left: 4px solid #d97706;">
     <div class="stat-label">Flagged / Human Review</div>
@@ -32,14 +32,14 @@
   <div class="stat-card">
     <div class="stat-label">Active Portals</div>
     <div class="stat-value">{{ metrics.sources_active }}</div>
-    <div class="stat-sub">{% if metrics.sources_failed > 0 %}<span style="color: var(--danger);">{{ metrics.sources_failed }} portal failures</span>{% else %}<span style="color: var(--success);">All 5 healthy</span>{% endif %}</div>
+    <div class="stat-sub">{% if metrics.sources_failed > 0 %}<span style="color: var(--danger);">{{ metrics.sources_failed }} portal failures</span>{% else %}<span style="color: var(--success);">No recorded portal failures</span>{% endif %}</div>
   </div>
 </div>
 
 <div class="alert alert-info" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
   <div>
     <b>Portal Archive Architecture Notice:</b>
-    Over 73% of discovered notices (1,428 records) represent historical archive documents preserved on official portals (e.g. NTA archives to 2018, TNPSC to 2012).
+    Official portals may include historical notices alongside current recruitment updates.
     Drafting and publishing workflows strictly filter for <b>CURRENT</b> opportunities to prevent confusing historical exams with active recruitments.
   </div>
   <div style="display: flex; gap: 0.5rem;">
