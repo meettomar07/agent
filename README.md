@@ -23,6 +23,8 @@ A fresh installation starts with an empty catalog. Runtime databases and downloa
 
 ## Daily use
 
+Click **Scan All Recruitment Sites** in the dashboard to check every enabled, verified official site for recruitment notices. Keep the page open to see progress and per-site errors, then select **View Recruitment Notices**. Document extraction and article review happen when you inspect a discovered notice.
+
 ```powershell
 .venv\Scripts\python.exe -m testkart_intelligence.cli scan --source SSC
 .venv\Scripts\python.exe -m testkart_intelligence.cli triage

@@ -1,0 +1,96 @@
+<section class="card" aria-label="Recruitment scan">
+  <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem;">
+    <div>
+      <strong>Find recruitment notices</strong>
+      <p style="margin: 0.25rem 0 0; color: var(--text-muted); font-size: 0.85rem;">Check all enabled official sites for recruitment. Keep this page open while scanning.</p>
+    </div>
+    <button type="button" class="btn btn-primary" id="scanRecruitmentButton">Scan All Recruitment Sites</button>
+  </div>
+  <div id="recruitmentScanProgress" hidden style="margin-top: 1rem;">
+    <p id="recruitmentScanStatus" role="status" aria-live="polite"></p>
+    <progress id="recruitmentScanBar" value="0" max="1" style="width: 100%;"></progress>
+    <details style="margin-top: 0.6rem;">
+      <summary>Site results</summary>
+      <ul id="recruitmentScanResults" style="font-size: 0.85rem;"></ul>
+    </details>
+    <a href="/editorial/notices?view=recruitment" class="btn btn-outline" style="margin-top: 0.7rem;">View Recruitment Notices</a>
+    <a href="/editorial/scans" style="margin-left: 0.7rem;">Scan logs</a>
+  </div>
+</section>
+<script>
+(() => {
+  const button = document.getElementById('scanRecruitmentButton');
+  const panel = document.getElementById('recruitmentScanProgress');
+  const status = document.getElementById('recruitmentScanStatus');
+  const bar = document.getElementById('recruitmentScanBar');
+  const results = document.getElementById('recruitmentScanResults');
+  let running = false;
+
+  async function readResponse(response) {
+    let data;
+    try { data = await response.json(); }
+    catch (_) { throw new Error(`Server request failed (HTTP ${response.status}). Try scanning again.`); }
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    return data;
+  }
+
+  window.addEventListener('beforeunload', (event) => {
+    if (running) { event.preventDefault(); event.returnValue = ''; }
+  });
+
+  button.addEventListener('click', async () => {
+    if (running) return;
+    running = true;
+    button.disabled = true;
+    button.textContent = 'Scanning...';
+    panel.hidden = false;
+    results.replaceChildren();
+    bar.value = 0;
+    status.textContent = 'Loading official sites...';
+    let completed = 0, found = 0, failed = 0, next = 0;
+    try {
+      const sources = await readResponse(await fetch('/api/editorial/scans/recruitment/sources', {cache: 'no-store'}));
+      if (!sources.length) {
+        status.textContent = 'No enabled, verified official sites are available.';
+        return;
+      }
+      bar.max = sources.length;
+      const update = () => {
+        bar.value = completed;
+        status.textContent = `${completed}/${sources.length} sites checked · ${found} new recruitment notices · ${failed} site errors`;
+      };
+      update();
+      async function worker() {
+        while (next < sources.length) {
+          const source = sources[next++];
+          const row = document.createElement('li');
+          row.textContent = `${source.code} — Scanning...`;
+          results.appendChild(row);
+          try {
+            const data = await readResponse(await fetch(`/api/editorial/scans/recruitment/${encodeURIComponent(source.code)}`, {method: 'POST'}));
+            if (data.errors_count || data.sources_checked !== 1) {
+              throw new Error((data.error_summary || []).join('; ') || 'Site could not be checked');
+            }
+            found += Number(data.new_notices) || 0;
+            row.textContent = `${source.code} — ${data.new_notices || 0} new recruitment notices`;
+          } catch (error) {
+            failed++;
+            row.textContent = `${source.code} — Failed: ${error.message}`;
+          } finally {
+            completed++;
+            update();
+          }
+        }
+      }
+      await Promise.all(Array.from({length: Math.min(2, sources.length)}, () => worker()));
+      status.textContent = `Scan finished. ${status.textContent}. Open Recruitment Notices to see the results.`;
+    } catch (error) {
+      status.textContent = `Could not start scanning: ${error.message}`;
+    } finally {
+      running = false;
+      button.disabled = false;
+      button.textContent = 'Scan All Recruitment Sites';
+    }
+  });
+})();
+</script>

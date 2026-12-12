@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from jinja2 import Environment, FileSystemLoader
 
 from testkart_intelligence.config import settings
+from testkart_intelligence.security.allowlist import is_official_domain
 from testkart_intelligence.database.connection import get_db, init_db
 from testkart_intelligence.registry.service import SourceRegistryService, seed_sources_if_empty
 from testkart_intelligence.discovery.engine import DiscoveryEngine
@@ -212,6 +213,42 @@ def trigger_scan(
         source_code=source_code,
         recruitment_only=recruitment_only,
     )
+
+
+def recruitment_scan_sources() -> List[Dict[str, Any]]:
+    """Only configured, enabled and verified official sites can be scanned."""
+    return [
+        source for source in SourceRegistryService().list_sources(
+            enabled_only=True, verification_status="VERIFIED"
+        )
+        if is_official_domain(source["official_domain"])
+        and is_official_domain(source["listing_url"])
+    ]
+
+
+@app.get("/api/editorial/scans/recruitment/sources")
+def api_recruitment_scan_sources(request: Request) -> List[Dict[str, str]]:
+    validate_editorial_request(request)
+    return [{"code": source["code"], "name": source["name"]}
+            for source in recruitment_scan_sources()]
+
+
+@app.post("/api/editorial/scans/recruitment/{source_code}")
+def api_scan_recruitment_source(source_code: str, request: Request) -> Dict[str, Any]:
+    """Scan one listing per request so a browser can check all sites on Vercel."""
+    validate_editorial_request(request)
+    sources = {source["code"]: source for source in recruitment_scan_sources()}
+    if source_code not in sources:
+        raise HTTPException(status_code=404, detail="Enabled, verified official source not found")
+    fetcher = SafeFetcher(timeout=min(settings.REQUEST_TIMEOUT_SECONDS, 10.0), max_retries=2)
+    try:
+        result = DiscoveryEngine(fetcher=fetcher).run_scan(
+            scan_type="MANUAL", source_code=source_code,
+            recruitment_only=True, auto_enrich=False,
+        )
+        return {**result, "source_code": source_code}
+    finally:
+        fetcher.close()
 
 
 @app.get("/api/notices")
