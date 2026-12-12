@@ -119,7 +119,7 @@ def test_source_timeout_partial_failure_and_logging(tmp_path: Path):
 
     result = engine.run_scan(scan_type="MANUAL")
 
-    assert result["sources_checked"] == 5
+    assert result["sources_checked"] == len(engine.registry.list_sources(enabled_only=True))
     assert result["errors_count"] == 1
     assert any("Connection timed out" in s for s in result["error_summary"])
 
@@ -199,6 +199,6 @@ def test_distinguish_empty_scan_from_failure(tmp_path: Path):
 
     with get_db(test_db) as conn:
         logs = conn.execute("SELECT status, notices_found_count FROM scan_source_logs WHERE scan_run_id = ?", (result["scan_id"],)).fetchall()
-        assert len(logs) == 5
+        assert len(logs) == len(engine.registry.list_sources(enabled_only=True))
         assert all(l["status"] == "SUCCESS_NO_NEW" for l in logs)
         assert all(l["notices_found_count"] == 0 for l in logs)

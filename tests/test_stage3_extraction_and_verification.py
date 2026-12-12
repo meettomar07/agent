@@ -166,3 +166,22 @@ def test_contradiction_detection(test_db: Path):
     fact_map = {f.key: f for f in facts}
     assert fact_map["application_end_date"].status == "CONTRADICTORY"
     assert "before start date" in fact_map["application_end_date"].notes
+
+
+def test_reingestion_preserves_document_version_and_editorial_corrections(test_db):
+    """Retries reuse immutable versions and preserve reviewed facts."""
+    pdf_bytes = create_sample_pdf_bytes([
+        "UNION PUBLIC SERVICE COMMISSION\nTotal Vacancies: 85\nClosing Date: 15/12/2026"
+    ])
+    verifier = VerificationAgent(test_db)
+    args = dict(notice_id="not_test_geo", doc_bytes=pdf_bytes,
+                doc_url="https://upsc.gov.in/geo-2026.pdf", content_type="application/pdf")
+    version_id, _ = verifier.process_and_verify_document(**args)
+    with get_db(test_db) as conn:
+        conn.execute("""UPDATE extracted_facts SET corrected_value = '86', is_confirmed = 1
+                        WHERE notice_version_id = ? AND fact_key = 'total_vacancies'""", (version_id,))
+    repeated_id, repeated_facts = verifier.process_and_verify_document(**args)
+    assert repeated_id == version_id
+    assert next(f.value for f in repeated_facts if f.key == "total_vacancies") == "86"
+    with get_db(test_db) as conn:
+        assert conn.execute("SELECT count(*) FROM notice_versions WHERE notice_id = 'not_test_geo'").fetchone()[0] == 1

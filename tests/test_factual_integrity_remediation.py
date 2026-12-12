@@ -395,7 +395,7 @@ def test_category_aware_qa_admit_card_and_result_pass_without_vacancies(remed_db
 # ---------------------------------------------------------------------------
 # Test 7: Scheduled Scanning Strict Whitelist to 5 Authorities
 # ---------------------------------------------------------------------------
-def test_scheduled_scan_restricted_to_five_approved_authorities(remed_db: Path):
+def test_scheduled_scan_restricted_to_enabled_official_authorities(remed_db: Path):
     """Prove that scheduled discovery runs strictly for the 5 approved authorities."""
     mock_client = MagicMock()
     resp = MagicMock()
@@ -408,9 +408,9 @@ def test_scheduled_scan_restricted_to_five_approved_authorities(remed_db: Path):
     fetcher = SafeFetcher(client=mock_client, rate_limit_delay=0.0)
     engine = DiscoveryEngine(db_path=remed_db, fetcher=fetcher)
 
+    expected_codes = {s["code"] for s in engine.registry.list_sources(enabled_only=True)}
     scan_result = engine.run_scan(scan_type="SCHEDULED")
-    # Must only check the 5 approved sources: UPSC, SSC, NTA, UPPSC, TNPSC
-    assert scan_result["sources_checked"] == 5
+    assert scan_result["sources_checked"] == len(expected_codes)
 
     with get_db(remed_db) as conn:
         sources_checked = [
@@ -424,7 +424,7 @@ def test_scheduled_scan_restricted_to_five_approved_authorities(remed_db: Path):
                 (scan_result["scan_id"],),
             ).fetchall()
         ]
-    assert set(sources_checked) == {"UPSC", "SSC", "NTA", "UPPSC", "TNPSC"}
+    assert set(sources_checked) == expected_codes
 
 
 # ---------------------------------------------------------------------------

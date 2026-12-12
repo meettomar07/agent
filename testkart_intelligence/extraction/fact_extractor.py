@@ -270,10 +270,10 @@ class FactExtractor:
 
             for line in lines:
                 line = line.strip()
-                if " : " not in line and " | " not in line and "\t" not in line and " - " not in line:
+                if ":" not in line and " | " not in line and "\t" not in line and " - " not in line:
                     continue
-                delim = " : " if " : " in line else (" | " if " | " in line else ("\t" if "\t" in line else " - "))
-                parts = line.split(delim)
+                delim = ":" if ":" in line else (" | " if " | " in line else ("\t" if "\t" in line else " - "))
+                parts = line.split(delim, 1)
                 label = parts[0].strip()
                 label_l = label.lower()
                 val_text = parts[-1].strip()
@@ -1454,48 +1454,26 @@ class FactExtractor:
                 if qual_found:
                     break
 
-        # 17. Layer 4: AI-Assisted Extraction (Optional fallback for missing critical fields)
-        if getattr(settings, "AI_PROVIDER", "deterministic") == "gemini" or bool(getattr(settings, "GEMINI_API_KEY", "")):
+        # 17. Optional AI suggestions for fields missing from document extraction.
+        if settings.AI_PROVIDER == "gemini":
             try:
                 from testkart_intelligence.extraction.ai_extractor import GeminiFactExtractorAdapter
                 ai_adapter = GeminiFactExtractorAdapter()
                 if ai_adapter.is_available():
-                    existing_keys = {f.key for f in facts}
-                    full_text = "\n".join(p.get("text", "") for p in pages)
                     ai_facts = ai_adapter.extract_facts(
-                        full_text=full_text,
+                        full_text="\n".join(p.get("text", "") for p in pages),
                         authority_name=authority_name,
                         notice_title=notice_title,
                         doc_hash=doc_hash,
                         source_url=official_url,
+                        pages=pages,
                     )
-                    # Overwrite UNVERIFIED or CONTRADICTORY regex facts with high-quality AI facts
-                    unverified_keys = {f.key for f in facts if f.status in ("UNVERIFIED", "CONTRADICTORY")}
-                    if unverified_keys:
-                        facts = [f for f in facts if f.key not in unverified_keys]
-                        existing_keys = {f.key for f in facts}
-
-                    # Add AI facts for fields not already extracted with high confidence
-                    for af in ai_facts:
-                        if af.key not in existing_keys:
-                            facts.append(af)
-                            existing_keys.add(af.key)
-
-                    # Ensure notice is never empty-handed: if critical recruitment fields are missing, enrich via API
-                    critical_fields = {"application_start_date", "application_end_date", "total_vacancies", "eligibility", "age_limit"}
-                    if critical_fields - existing_keys or unverified_keys:
-                        enriched = ai_adapter.enrich_recruitment_intel(
-                            authority_name=authority_name,
-                            notice_title=notice_title,
-                            doc_text=full_text,
-                            official_url=official_url,
-                            doc_hash=doc_hash,
-                        )
-                        for ef in enriched:
-                            if ef.key not in existing_keys:
-                                facts.append(ef)
-                                existing_keys.add(ef.key)
+                    existing_keys = {f.key for f in facts}
+                    for fact in ai_facts:
+                        if fact.key not in existing_keys:
+                            facts.append(fact)
+                            existing_keys.add(fact.key)
             except Exception as exc:
-                logger.debug("Layer 4 AI extraction skipped: %s", exc)
+                logger.debug("Layer 4 AI extraction skipped: %s", type(exc).__name__)
 
         return facts

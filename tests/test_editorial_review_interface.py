@@ -693,3 +693,40 @@ def test_local_server_startup_and_http_response():
             proc.wait(timeout=3)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+def test_ai_suggestion_enters_draft_only_after_manual_confirmation(test_setup):
+    from testkart_intelligence.writing.generator import WritingAgent
+
+    with get_db() as conn:
+        conn.execute("""UPDATE extracted_facts SET fact_value = '9876', verified_status = 'UNVERIFIED',
+                        extraction_method = 'AI_ASSISTED', is_confirmed = 0 WHERE id = 'fact_2'""")
+    writer = WritingAgent()
+    _, version_before, _ = writer.draft_article("not_upsc_geo")
+    with get_db() as conn:
+        before = conn.execute("SELECT content_markdown FROM article_versions WHERE id = ?", (version_before,)).fetchone()[0]
+    assert '9876' not in before
+
+    response = test_setup.post('/api/editorial/facts/fact_2/confirm', json={})
+    assert response.status_code == 200
+    _, version_after, _ = writer.draft_article("not_upsc_geo")
+    with get_db() as conn:
+        after = conn.execute("SELECT content_markdown FROM article_versions WHERE id = ?", (version_after,)).fetchone()[0]
+    assert '9876' in after
+
+
+def test_legacy_synthesis_requires_confirmation_for_drafting_and_qa(test_setup):
+    from testkart_intelligence.writing.generator import WritingAgent
+    from testkart_intelligence.writing.qa import QualityAssuranceAgent
+
+    with get_db() as conn:
+        conn.execute("""UPDATE extracted_facts SET fact_value = '85', verified_status = 'CONFIRMED',
+                        extraction_method = 'HYBRID_RECRUITMENT_INTEL', is_confirmed = 0 WHERE id = 'fact_2'""")
+    _, version_id, _ = WritingAgent().draft_article("not_upsc_geo")
+    with get_db() as conn:
+        markdown = conn.execute("SELECT content_markdown FROM article_versions WHERE id = ?", (version_id,)).fetchone()[0]
+    assert '**85**' not in markdown
+    # Previously stored articles containing synthesized facts must also fail a new QA run.
+    passed, _, checks = QualityAssuranceAgent().inspect_and_evaluate("arv_geo_1")
+    assert not passed
+    assert any(c.rule_name == "rule_no_contradictory_facts" and not c.passed for c in checks)

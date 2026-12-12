@@ -88,6 +88,11 @@ def test_scheduler_live_execution_and_overlap_prevention(pilot_db):
     """Verify that ScanScheduler genuinely runs in the background, enforces Asia/Kolkata timezone,
     prevents duplicate instances, prevents overlapping scan executions, and shuts down cleanly."""
     scheduler = ScanScheduler(db_path=pilot_db)
+    portal_client = httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, text="<html><body>No new updates today.</body></html>",
+                                       headers={"Content-Type": "text/html"})
+    ))
+    scheduler.engine.fetcher = SafeFetcher(client=portal_client, rate_limit_delay=0)
     scheduler.start()
 
     try:
@@ -121,6 +126,7 @@ def test_scheduler_live_execution_and_overlap_prevention(pilot_db):
 
     finally:
         scheduler.shutdown()
+        portal_client.close()
         assert scheduler.is_running is False
 
 
@@ -766,7 +772,7 @@ def test_safety_invariants_and_zero_external_dispatches(pilot_db, monkeypatch):
 # 7. Real-World Pilot Verification: Missed Windows, Cross-Process Locks & Human Actions
 # =========================================================================
 
-def test_missed_scan_windows_recorded_as_missed(pilot_db):
+def test_missed_scan_windows_recorded_as_missed(pilot_db, monkeypatch):
     """Verify that missed scan windows (e.g. computer asleep or offline) are recorded
     as MISSED in scan_runs, not SUCCESSFUL or COMPLETED, and metrics reflect missed_runs."""
     from zoneinfo import ZoneInfo
@@ -782,6 +788,7 @@ def test_missed_scan_windows_recorded_as_missed(pilot_db):
         assert conn.execute("SELECT count(*) as c FROM scan_runs").fetchone()["c"] == 0
 
     # Execute check_and_record_missed_windows
+    monkeypatch.setattr(settings, "SCAN_HOURS", [6, 18])
     missed_count = engine.check_and_record_missed_windows(pilot_start_time=pilot_start, as_of=now)
     # Windows expected: 2026-11-01 18:00 and 2026-11-02 06:00 (2 windows)
     assert missed_count == 2

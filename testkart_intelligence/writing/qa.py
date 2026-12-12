@@ -68,7 +68,8 @@ class QualityAssuranceAgent:
             # 2. Fetch extracted facts and their statuses
             facts_cursor = conn.execute(
                 """
-                SELECT ef.fact_key, ef.fact_value, ef.verified_status, ef.evidence_text
+                SELECT ef.fact_key, ef.fact_value, ef.verified_status, ef.evidence_text,
+                       ef.extraction_method, ef.is_confirmed
                 FROM extracted_facts ef
                 JOIN notice_versions nv ON ef.notice_version_id = nv.id
                 WHERE nv.notice_id = ?
@@ -76,6 +77,10 @@ class QualityAssuranceAgent:
                 (row["canonical_notice_id"],),
             )
             facts = {f["fact_key"]: dict(f) for f in facts_cursor.fetchall()}
+            # Historical synthesis records require an explicit editorial confirmation.
+            for fact in facts.values():
+                if fact["extraction_method"] in ("AI_ENRICHED", "HYBRID_RECRUITMENT_INTEL") and not fact["is_confirmed"]:
+                    fact["verified_status"] = "UNVERIFIED"
 
             checks: List[QACheckItem] = []
 

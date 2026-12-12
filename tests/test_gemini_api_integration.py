@@ -6,8 +6,9 @@ from testkart_intelligence.extraction.ai_extractor import GeminiFactExtractorAda
 from testkart_intelligence.extraction.fact_extractor import FactExtractor, ExtractedFactItem
 
 
-def test_gemini_adapter_configuration():
+def test_gemini_adapter_configuration(monkeypatch):
     """Verify Gemini API adapter initialization and configuration loading."""
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "configured-test-key")
     adapter = GeminiFactExtractorAdapter()
     assert adapter.is_available() is True
     assert adapter.api_key == settings.GEMINI_API_KEY
