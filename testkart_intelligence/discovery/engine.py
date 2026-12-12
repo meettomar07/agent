@@ -45,7 +45,8 @@ class DiscoveryEngine:
         self.fetcher = fetcher or SafeFetcher()
         self.registry = SourceRegistryService(self.db_path)
         self.recover_orphaned_scans()
-        self.check_and_record_missed_windows()
+        if not (self.db_path is None and settings.DATABASE_URL):
+            self.check_and_record_missed_windows()
 
     def recover_orphaned_scans(self) -> int:
         """Recover stopped owners, preserving scans running in other live processes.
@@ -54,6 +55,11 @@ class DiscoveryEngine:
         Process creation time distinguishes an owner from a later reuse of its PID.
         """
         now_iso = datetime.now(timezone.utc).isoformat()
+        if self.db_path is None and settings.DATABASE_URL:
+            from datetime import timedelta
+            cutoff = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
+            with get_db() as conn:
+                return conn.execute("UPDATE scan_runs SET status = 'FAILED', completed_at = ?, error_summary = 'Cloud scan lease expired' WHERE status = 'RUNNING' AND started_at < ?", (now_iso, cutoff)).rowcount
         try:
             with get_db(self.db_path) as conn:
                 recovered = 0

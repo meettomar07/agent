@@ -218,7 +218,7 @@ def test_editorial_dashboard_overview_and_tabs(test_setup: TestClient):
     resp = client.get("/")
     assert resp.status_code == 200
     assert "Testkart Intelligence" in resp.text
-    assert "LOCAL DEVELOPMENT ONLY" in resp.text
+    assert "SUPERVISED REVIEW" in resp.text
     assert "LIVE PUBLISHING DISABLED" in resp.text
     assert "Drafts Awaiting Human Review" in resp.text
     assert "Blocked Documents &amp; Critical Extraction Failures" in resp.text

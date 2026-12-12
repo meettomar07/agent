@@ -40,6 +40,9 @@ def pytest_configure(config):
         "TESTKART_ENABLE_BACKGROUND_SCHEDULER": "false",
         "TESTKART_AI_PROVIDER": "deterministic",
         "TESTKART_GEMINI_API_KEY": "",
+        "TESTKART_DATABASE_URL": "",
+        "TESTKART_DATABASE_AUTH_TOKEN": "",
+        "TESTKART_OCR_ENGINE": "stub",
     }
     config._agent_original_env = {key: os.environ.get(key) for key in overrides}
     os.environ.update(overrides)

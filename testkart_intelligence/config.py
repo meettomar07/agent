@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     DOCUMENTS_DIR: Path = DATA_DIR / "documents"
     DATABASE_PATH: Path = DATA_DIR / "testkart.db"
 
+    # A configured URL uses the shared primary directly, never a /tmp replica.
+    DATABASE_URL: str = Field(default="", validation_alias=AliasChoices("TESTKART_DATABASE_URL", "TURSO_DATABASE_URL"))
+    DATABASE_AUTH_TOKEN: str = Field(default="", validation_alias=AliasChoices("TESTKART_DATABASE_AUTH_TOKEN", "TURSO_AUTH_TOKEN"))
+    OCR_ENGINE: str = "auto"
+
     # Discovery Scope & Filtering
     RECRUITMENT_ONLY_MODE: bool = False  # Include candidate-facing exam news and recruitment updates
 

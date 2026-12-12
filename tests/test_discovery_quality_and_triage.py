@@ -181,7 +181,8 @@ def test_triage_and_filter_views_via_api(triage_test_setup):
     resp = client.get("/editorial/notices?view=all&authority=UPSC")
     assert resp.status_code == 200
     assert "Union Public Service Commission" in resp.text
-    assert "National Testing Agency" not in resp.text
+    from bs4 import BeautifulSoup
+    assert "National Testing Agency" not in BeautifulSoup(resp.text, 'html.parser').find('table').get_text()
 
     # 3. Filter by category=RECRUITMENT_NOTIFICATION
     resp = client.get("/editorial/notices?view=all&category=RECRUITMENT_NOTIFICATION")

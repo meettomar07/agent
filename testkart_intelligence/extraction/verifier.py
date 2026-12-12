@@ -79,6 +79,9 @@ class VerificationAgent:
             # Serialize version allocation so retries and concurrent ingestions reuse
             # the same immutable document version and preserve editorial corrections.
             conn.execute("BEGIN IMMEDIATE")
+            if self.db_path is None and settings.DATABASE_URL:
+                from testkart_intelligence.database.documents import archive_document
+                archive_document(conn, doc_bytes, "PDF" if is_pdf else "HTML")
             existing = conn.execute(
                 "SELECT id FROM notice_versions WHERE notice_id = ? AND document_hash = ?",
                 (notice_id, doc_hash),
@@ -93,7 +96,19 @@ class VerificationAgent:
                 known_keys = {f["fact_key"] for f in stored}
                 sections = extract_article_sections(pages, doc_hash=doc_hash, source_url=doc_url,
                                                     notice_title=metadata["title"] if metadata else "")
-                if not metadata or 'BLOCKED' in metadata['status'] or 'FLAGGED' in metadata['status'] or metadata['status'] == 'HUMAN_REVIEW_REQUIRED':
+                scanned = [p for p in pages if p.get('is_scanned')]
+                ocr_ready = scanned and all(p.get('ocr_confidence', 0) >= 0.60 for p in scanned)
+                recovered = bool(metadata and metadata['status'] == 'SCANNED_OCR_BLOCKED_FLAGGED_FOR_HUMAN_REVIEW'
+                                 and not is_corrupt_doc and not is_encrypted_doc
+                                 and not any(p.get('has_legacy_font') for p in pages)
+                                 and (ocr_ready or (not scanned and len(full_text.strip()) >= 50)))
+                if recovered:
+                    authority = conn.execute('SELECT authority_name FROM canonical_notices WHERE id = ?', (notice_id,)).fetchone()[0]
+                    sections = FactExtractor.extract_from_pages(pages, authority, metadata['title'], doc_url, doc_hash)
+                    conn.execute("UPDATE extracted_facts SET verified_status = 'SUPERSEDED', verification_notes = 'Source reprocessed successfully with OCR' WHERE notice_version_id = ? AND fact_key = 'document_readability' AND is_confirmed = 0 AND corrected_value IS NULL", (existing['id'],))
+                    conn.execute('UPDATE notice_versions SET raw_text = ?, page_count = ? WHERE id = ?', (full_text, page_count, existing['id']))
+                    conn.execute("UPDATE canonical_notices SET status = 'SCANNED_OCR_PROCESSED' WHERE id = ?", (notice_id,))
+                if not recovered and (not metadata or 'BLOCKED' in metadata['status'] or 'FLAGGED' in metadata['status'] or metadata['status'] == 'HUMAN_REVIEW_REQUIRED'):
                     sections = []
                 additions = [f for f in sections
                              if (f.key, f.value, f.page_number) not in identities
@@ -107,6 +122,9 @@ class VerificationAgent:
                          fact.normalized_value, fact.extraction_method, fact.confidence,
                          fact.evidence_text, fact.page_number, fact.status, fact.notes,
                          datetime.now(timezone.utc).isoformat()))
+                if recovered:
+                    from testkart_intelligence.classification.classifier import NoticeClassifier
+                    NoticeClassifier.classify_and_update(notice_id, conn)
                 stored_facts = conn.execute(
                     "SELECT * FROM extracted_facts WHERE notice_version_id = ? ORDER BY rowid",
                     (existing["id"],),

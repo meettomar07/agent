@@ -12,6 +12,11 @@ SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 
 def get_connection(db_path: Optional[Union[Path, str]] = None) -> sqlite3.Connection:
     """Create a configured sqlite3 connection with WAL mode and foreign keys enabled."""
+    if db_path is None and settings.DATABASE_URL:
+        from testkart_intelligence.database.remote import connect_remote
+        conn = connect_remote(settings.DATABASE_URL, settings.DATABASE_AUTH_TOKEN)
+        conn.execute("PRAGMA foreign_keys = ON")
+        return conn
     target_path = Path(db_path) if db_path else settings.DATABASE_PATH
     try:
         target_path.parent.mkdir(parents=True, exist_ok=True)
@@ -50,6 +55,13 @@ def get_db(db_path: Optional[Union[Path, str]] = None) -> Generator[sqlite3.Conn
 def init_db(db_path: Optional[Union[Path, str]] = None) -> None:
     """Initialize database tables and indexes from schema.sql."""
     with get_db(db_path) as conn:
+        if db_path is None and settings.DATABASE_URL:
+            try:
+                marker = conn.execute("SELECT value FROM system_metadata WHERE key = 'cloud_schema_version'").fetchone()
+                if marker and marker[0] == '2':
+                    return
+            except sqlite3.OperationalError:
+                pass
         scan_columns = {row["name"] for row in conn.execute("PRAGMA table_info(scan_runs)")}
         if scan_columns:
             for column, sql_type in (("owner_pid", "INTEGER"), ("owner_started_at", "REAL")):
@@ -109,4 +121,9 @@ def init_db(db_path: Optional[Union[Path, str]] = None) -> None:
 
         with open(SCHEMA_PATH, "r", encoding="utf-8") as f:
             schema_sql = f.read()
+        if db_path is None and settings.DATABASE_URL:
+            schema_sql = schema_sql.replace("PRAGMA journal_mode = WAL;", "")
         conn.executescript(schema_sql)
+        if db_path is None and settings.DATABASE_URL:
+            from datetime import datetime, timezone
+            conn.execute("INSERT INTO system_metadata(key, value, updated_at) VALUES ('cloud_schema_version', '2', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", (datetime.now(timezone.utc).isoformat(),))

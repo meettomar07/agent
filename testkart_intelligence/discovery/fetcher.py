@@ -1,6 +1,7 @@
 """Secure HTTP Fetcher with domain allowlist enforcement, streaming size checks, and SSL resilience."""
 
 import time
+import os
 import hashlib
 import ssl
 from typing import Dict, List, Optional, Tuple
@@ -118,7 +119,11 @@ class SafeFetcher:
         cache_key = "legacy" if (domain and any(domain == h or domain.endswith("." + h) for h in LEGACY_TLS_APPROVED_HOSTS)) else "standard"
         if cache_key not in self._clients:
             ssl_ctx = create_resilient_ssl_context(domain)
+            transport_options = {}
+            if os.environ.get('VERCEL') and not any(os.environ.get(name) for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY')):
+                transport_options['transport'] = httpx.HTTPTransport(local_address='0.0.0.0', verify=ssl_ctx)
             self._clients[cache_key] = httpx.Client(
+                **transport_options,
                 headers={"User-Agent": settings.USER_AGENT},
                 timeout=self.timeout,
                 follow_redirects=False,  # Manually validate every redirect hop
