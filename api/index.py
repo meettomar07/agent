@@ -1,6 +1,5 @@
 import os
 import sys
-import shutil
 from pathlib import Path
 from fastapi import Request
 from fastapi.responses import RedirectResponse
@@ -18,15 +17,9 @@ if os.environ.get("VERCEL"):
     except Exception:
         pass
     tmp_db = tmp_data / "testkart.db"
-    bundled_db = BASE_DIR / "data" / "testkart.db"
-
-    if bundled_db.exists() and not tmp_db.exists():
-        try:
-            shutil.copy2(bundled_db, tmp_db)
-        except Exception as e:
-            print(f"Warning: Could not copy bundled DB to /tmp: {e}")
-
     # Override runtime environment for Vercel
+    os.environ["TESTKART_DATA_DIR"] = str(tmp_data)
+    os.environ["TESTKART_DOCUMENTS_DIR"] = str(tmp_data / "documents")
     os.environ["TESTKART_DATABASE_PATH"] = str(tmp_db)
     os.environ["TESTKART_ENABLE_BACKGROUND_SCHEDULER"] = "false"
 

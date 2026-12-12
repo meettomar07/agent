@@ -11,7 +11,7 @@ from testkart_intelligence.extraction.fact_extractor import FactExtractor
 
 def test_held_out_dataset_completeness_and_uniqueness():
     """Verify that the held-out validation set contains >= 30 unique real notices across 5 sources."""
-    val_dir = Path("data/validation_notices")
+    val_dir = Path("tests/fixtures/documents/validation_notices")
     assert val_dir.exists(), "validation_notices directory missing"
 
     notice_files = sorted(list(val_dir.glob("notice_*")))
@@ -35,9 +35,9 @@ def test_held_out_dataset_completeness_and_uniqueness():
 
 def test_held_out_extraction_omission_accuracy():
     """Confirm omission accuracy >= 90% on held-out set (preventing hallucinated facts on non-recruitment notices)."""
-    from scratch.run_held_out_evaluation_33 import GROUND_TRUTH, EVAL_FIELDS, is_exact_match
+    from tests.support.held_out import GROUND_TRUTH, EVAL_FIELDS, is_exact_match
 
-    val_dir = Path("data/validation_notices")
+    val_dir = Path("tests/fixtures/documents/validation_notices")
     pdf_ext = PdfDocumentExtractor()
     html_ext = HtmlDocumentExtractor()
 

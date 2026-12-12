@@ -37,3 +37,6 @@ filterwarnings = [
 [tool.setuptools.packages.find]
 include = ["testkart_intelligence*"]
 exclude = ["data*", "tests*"]
+
+[tool.setuptools.package-data]
+testkart_intelligence = ["database/*.sql", "registry/*.json", "api/templates/*.html", "editorial/templates/*.html", "writing/templates/*.j2"]

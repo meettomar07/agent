@@ -83,7 +83,7 @@ def test_notice_category_to_template_mapping():
 # ---------------------------------------------------------------------------
 def test_multi_column_jee_main_actual_pdf():
     """Verify layout-aware extraction correctly binds dates on actual JEE Main 2027 PDF."""
-    pdf_path = Path("data/documents/e5670a67f36b643918aa5012459968a8113581f669923242a87845c9b8d38ae5.pdf")
+    pdf_path = Path("tests/fixtures/documents/validation_notices/notice_14_nta_jee_main_inviting_application.pdf")
     if not pdf_path.exists():
         pytest.skip("JEE Main 2027 PDF not found in local workspace")
 

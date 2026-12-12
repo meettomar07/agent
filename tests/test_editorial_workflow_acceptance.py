@@ -66,7 +66,7 @@ def test_scenario_1_all_major_fields_present_e2e(acceptance_env):
     Full lifecycle: Discovery -> Ingestion -> Draft -> QA -> Evidence Audit -> Approval -> Mock Publish.
     """
     env = acceptance_env
-    pdf_path = Path("data/development_notices/dev_08_tnpsc_ctse_diploma_recruitment.pdf")
+    pdf_path = Path("tests/fixtures/documents/development_notices/dev_08_tnpsc_ctse_diploma_recruitment.pdf")
     pdf_bytes = pdf_path.read_bytes()
 
     # 1. Discovery & Deduplication
@@ -165,7 +165,7 @@ def test_scenario_2_missing_critical_fields_blocks_ordinary_approval(acceptance_
     Must block ordinary approval; requires recorded editorial override with justification.
     """
     env = acceptance_env
-    html_path = Path("data/development_notices/dev_10_upsc_homoeopathic_physician_notice.html")
+    html_path = Path("tests/fixtures/documents/development_notices/dev_10_upsc_homoeopathic_physician_notice.html")
     html_bytes = html_path.read_bytes()
 
     with get_db(env["db_path"]) as conn:
@@ -344,7 +344,7 @@ def test_scenario_3_conflicting_ambiguous_values_blocks_and_corrects(acceptance_
 def test_scenario_4_multi_cadre_breakdown(acceptance_env):
     """Scenario 4: Multi-cadre vacancy table with grand total (TNPSC Non-Interview Posts)."""
     env = acceptance_env
-    pdf_path = Path("data/development_notices/dev_09_tnpsc_cts_non_interview_posts.pdf")
+    pdf_path = Path("tests/fixtures/documents/development_notices/dev_09_tnpsc_cts_non_interview_posts.pdf")
 
     with get_db(env["db_path"]) as conn:
         conn.execute(
@@ -391,7 +391,7 @@ def test_scenario_5_multi_stage_exam_schedule(acceptance_env):
     Post-wise vacancies lack grand total row -> blocks approval; unblocked via audited override.
     """
     env = acceptance_env
-    pdf_path = Path("data/generalization_notices/gen_01_tnpsc_assistant_jailor__men___women.pdf")
+    pdf_path = Path("tests/fixtures/documents/generalization_notices/gen_01_tnpsc_assistant_jailor__men___women.pdf")
 
     with get_db(env["db_path"]) as conn:
         conn.execute(
@@ -454,7 +454,7 @@ def test_scenario_6_age_relaxations_modal_selection(acceptance_env):
     alongside General category limit (32 years). Must not invert to minimum age (18).
     """
     env = acceptance_env
-    pdf_path = Path("data/generalization_notices/gen_02_tnpsc_tourist_officer.pdf")
+    pdf_path = Path("tests/fixtures/documents/generalization_notices/gen_02_tnpsc_tourist_officer.pdf")
 
     with get_db(env["db_path"]) as conn:
         conn.execute(
@@ -500,7 +500,7 @@ def test_scenario_6_age_relaxations_modal_selection(acceptance_env):
 def test_scenario_7_qualification_conditions_in_tables(acceptance_env):
     """Scenario 7: Qualification requirements embedded in multi-row table."""
     env = acceptance_env
-    pdf_path = Path("data/new_validation_notices/new_val_12_tnpsc_combined_engineering_services.pdf")
+    pdf_path = Path("tests/fixtures/documents/new_validation_notices/new_val_12_tnpsc_combined_engineering_services.pdf")
 
     with get_db(env["db_path"]) as conn:
         conn.execute(
@@ -637,7 +637,7 @@ def test_scenario_8_no_explicit_total_vacancies_blocks_and_corrects(acceptance_e
 def test_governance_safeguard_material_edit_invalidates_approval(acceptance_env):
     """Safeguard: Any edit to an approved article invalidates approval and resets status."""
     env = acceptance_env
-    pdf_path = Path("data/development_notices/dev_08_tnpsc_ctse_diploma_recruitment.pdf")
+    pdf_path = Path("tests/fixtures/documents/development_notices/dev_08_tnpsc_ctse_diploma_recruitment.pdf")
 
     with get_db(env["db_path"]) as conn:
         conn.execute(
@@ -692,7 +692,7 @@ def test_governance_safeguard_material_edit_invalidates_approval(acceptance_env)
 def test_governance_safeguard_fact_correction_invalidates_approval(acceptance_env):
     """Safeguard: Correcting an extracted fact on an approved notice invalidates article approval."""
     env = acceptance_env
-    pdf_path = Path("data/development_notices/dev_08_tnpsc_ctse_diploma_recruitment.pdf")
+    pdf_path = Path("tests/fixtures/documents/development_notices/dev_08_tnpsc_ctse_diploma_recruitment.pdf")
 
     with get_db(env["db_path"]) as conn:
         conn.execute(
@@ -752,7 +752,7 @@ def test_governance_safeguard_fact_correction_invalidates_approval(acceptance_en
 def test_governance_safeguard_stale_version_and_content_hash_protection(acceptance_env):
     """Safeguard: Stale version ID and content hash mismatch strictly rejected."""
     env = acceptance_env
-    pdf_path = Path("data/development_notices/dev_08_tnpsc_ctse_diploma_recruitment.pdf")
+    pdf_path = Path("tests/fixtures/documents/development_notices/dev_08_tnpsc_ctse_diploma_recruitment.pdf")
 
     with get_db(env["db_path"]) as conn:
         conn.execute(

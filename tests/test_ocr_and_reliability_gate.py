@@ -382,7 +382,7 @@ def test_qa_gate_blocks_draft_with_review_flagged_facts(test_db: Path):
 
 def test_independent_validation_dataset_manifest_integrity():
     """Verify that the new validation dataset has >= 50 notices and zero hash overlap with baseline sets."""
-    new_manifest_path = Path("NEW_VALIDATION_DATASET_MANIFEST.json")
+    new_manifest_path = Path("tests/fixtures/manifests/NEW_VALIDATION_DATASET_MANIFEST.json")
     assert new_manifest_path.exists(), "NEW_VALIDATION_DATASET_MANIFEST.json must exist"
 
     with open(new_manifest_path, "r", encoding="utf-8") as f:
@@ -393,7 +393,7 @@ def test_independent_validation_dataset_manifest_integrity():
 
     # Confirm all files exist on disk
     new_hashes = set()
-    val_dir = Path("data/new_validation_notices")
+    val_dir = Path("tests/fixtures/documents/new_validation_notices")
     for fname, item in doc_dict.items():
         p = val_dir / fname
         assert p.exists(), f"Notice file {p} referenced in manifest does not exist"
@@ -401,7 +401,7 @@ def test_independent_validation_dataset_manifest_integrity():
         new_hashes.add(item["sha256"])
 
     # Load frozen held-out manifest (33 notices)
-    frozen_manifest_path = Path("FROZEN_HELD_OUT_DATASET_MANIFEST.json")
+    frozen_manifest_path = Path("tests/fixtures/manifests/FROZEN_HELD_OUT_DATASET_MANIFEST.json")
     assert frozen_manifest_path.exists(), "FROZEN_HELD_OUT_DATASET_MANIFEST.json must exist"
     with open(frozen_manifest_path, "r", encoding="utf-8") as f:
         frozen_manifest = json.load(f)
@@ -414,7 +414,7 @@ def test_independent_validation_dataset_manifest_integrity():
     assert len(collisions_frozen) == 0, f"Contamination detected! New validation set shares hashes with frozen set: {collisions_frozen}"
 
     # Load development manifest (13 notices)
-    dev_manifest_path = Path("DEVELOPMENT_SET_MANIFEST.json")
+    dev_manifest_path = Path("tests/fixtures/manifests/DEVELOPMENT_SET_MANIFEST.json")
     if dev_manifest_path.exists():
         with open(dev_manifest_path, "r", encoding="utf-8") as f:
             dev_manifest = json.load(f)
