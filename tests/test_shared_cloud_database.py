@@ -60,6 +60,41 @@ def test_shared_transaction_rolls_back_on_failure(cloud):
         assert conn.execute("SELECT 1 FROM system_metadata WHERE key = 'rollback_test'").fetchone() is None
 
 
+def test_concurrent_cloud_transactions_finish_without_overlapping_writers(cloud):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    entered = Event()
+    release = Event()
+    attempted = Event()
+    second_entered = Event()
+
+    def first():
+        with get_db() as conn:
+            conn.execute("INSERT INTO system_metadata VALUES ('first_writer', 'ok', 'now')")
+            entered.set()
+            assert release.wait(3)
+
+    def second():
+        assert entered.wait(3)
+        attempted.set()
+        with get_db() as conn:
+            second_entered.set()
+            conn.execute("INSERT INTO system_metadata VALUES ('second_writer', 'ok', 'now')")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a, b = pool.submit(first), pool.submit(second)
+        assert attempted.wait(3)
+        try:
+            assert not second_entered.wait(0.1)
+        finally:
+            release.set()
+        a.result(timeout=3)
+        b.result(timeout=3)
+    with get_db() as conn:
+        assert conn.execute("SELECT count(*) FROM system_metadata WHERE key IN ('first_writer','second_writer')").fetchone()[0] == 2
+
+
 def test_archived_bytes_survive_a_missing_instance_cache(cloud):
     content = b'%PDF-test-immutable-bytes' * 60000
     digest = hashlib.sha256(content).hexdigest()

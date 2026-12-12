@@ -1,6 +1,7 @@
 """Database connection and lifecycle management for Testkart Intelligence."""
 
 import sqlite3
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Generator, Optional, Union
@@ -8,6 +9,7 @@ from testkart_intelligence.config import settings
 
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
+_remote_transaction_lock = threading.RLock()
 
 
 def get_connection(db_path: Optional[Union[Path, str]] = None) -> sqlite3.Connection:
@@ -41,6 +43,21 @@ def get_connection(db_path: Optional[Union[Path, str]] = None) -> sqlite3.Connec
 @contextmanager
 def get_db(db_path: Optional[Union[Path, str]] = None) -> Generator[sqlite3.Connection, None, None]:
     """Context manager for managing transactions with automatic commit/rollback."""
+    if db_path is None and settings.DATABASE_URL:
+        # The native driver's blocking network calls hold Python's GIL. A second
+        # thread waiting for a write lock can otherwise prevent the first thread
+        # from committing until Turso expires its transaction. Keep local remote
+        # transactions sequential; portal HTTP fetches remain outside this lock.
+        with _remote_transaction_lock:
+            with _transaction(db_path) as conn:
+                yield conn
+        return
+    with _transaction(db_path) as conn:
+        yield conn
+
+
+@contextmanager
+def _transaction(db_path):
     conn = get_connection(db_path)
     try:
         yield conn
