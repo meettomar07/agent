@@ -15,4 +15,4 @@
 *.tar binary
 
 # Archived HTML fixture hashes refer to the exact committed bytes.
-data/pilot_batch_2/*.html -text
+tests/fixtures/documents/pilot_batch_2/*.html -text

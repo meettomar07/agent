@@ -458,7 +458,7 @@ def test_editorial_override_governance_auditing(readiness_db):
 def test_pilot_batch_2_dataset_integrity_and_zero_overlap():
     """Verify Pilot Batch 2 contains 15 fresh documents with 0% overlap against all 145 benchmark notices."""
     import hashlib
-    manifest_p2 = Path("PILOT_BATCH_2_MANIFEST.json")
+    manifest_p2 = Path("tests/fixtures/manifests/PILOT_BATCH_2_MANIFEST.json")
     assert manifest_p2.exists(), "PILOT_BATCH_2_MANIFEST.json missing"
     data_p2 = json.loads(manifest_p2.read_text(encoding="utf-8"))
     docs_p2 = data_p2["documents"]
@@ -474,12 +474,12 @@ def test_pilot_batch_2_dataset_integrity_and_zero_overlap():
 
     # Load all 145 benchmark hashes
     benchmark_manifests = [
-        "DEVELOPMENT_SET_MANIFEST.json",
-        "FROZEN_HELD_OUT_DATASET_MANIFEST.json",
-        "GENERALIZATION_SET_MANIFEST.json",
-        "NEW_VALIDATION_DATASET_MANIFEST.json",
-        "PILOT_DATASET_MANIFEST.json",
-        "VERIFICATION_SET_MANIFEST.json",
+        "tests/fixtures/manifests/DEVELOPMENT_SET_MANIFEST.json",
+        "tests/fixtures/manifests/FROZEN_HELD_OUT_DATASET_MANIFEST.json",
+        "tests/fixtures/manifests/GENERALIZATION_SET_MANIFEST.json",
+        "tests/fixtures/manifests/NEW_VALIDATION_DATASET_MANIFEST.json",
+        "tests/fixtures/manifests/PILOT_DATASET_MANIFEST.json",
+        "tests/fixtures/manifests/VERIFICATION_SET_MANIFEST.json",
     ]
     restricted_hashes = set()
     for mf in benchmark_manifests:

@@ -143,14 +143,14 @@ def test_eligibility_extraction_standalone_headers_and_qualifications():
 def test_remediation_evaluation_dataset_isolation_and_integrity():
     """Verify that the fresh remediation evaluation dataset has zero hash collision against all prior manifests."""
     prior_manifests = [
-        "DEVELOPMENT_SET_MANIFEST.json",
-        "FROZEN_HELD_OUT_DATASET_MANIFEST.json",
-        "GENERALIZATION_SET_MANIFEST.json",
-        "INDEPENDENT_ACCURACY_AUDIT_MANIFEST.json",
-        "NEW_VALIDATION_DATASET_MANIFEST.json",
-        "PILOT_BATCH_2_MANIFEST.json",
-        "PILOT_DATASET_MANIFEST.json",
-        "VERIFICATION_SET_MANIFEST.json"
+        "tests/fixtures/manifests/DEVELOPMENT_SET_MANIFEST.json",
+        "tests/fixtures/manifests/FROZEN_HELD_OUT_DATASET_MANIFEST.json",
+        "tests/fixtures/manifests/GENERALIZATION_SET_MANIFEST.json",
+        "tests/fixtures/manifests/INDEPENDENT_ACCURACY_AUDIT_MANIFEST.json",
+        "tests/fixtures/manifests/NEW_VALIDATION_DATASET_MANIFEST.json",
+        "tests/fixtures/manifests/PILOT_BATCH_2_MANIFEST.json",
+        "tests/fixtures/manifests/PILOT_DATASET_MANIFEST.json",
+        "tests/fixtures/manifests/VERIFICATION_SET_MANIFEST.json"
     ]
     prior_hashes = set()
     for mf in prior_manifests:
@@ -171,7 +171,7 @@ def test_remediation_evaluation_dataset_isolation_and_integrity():
 
     assert len(prior_hashes) == 175, f"Expected 175 prior hashes, got {len(prior_hashes)}"
 
-    rem_manifest = json.loads(Path("REMEDIATION_EVALUATION_MANIFEST.json").read_text(encoding="utf-8"))
+    rem_manifest = json.loads(Path("tests/fixtures/manifests/REMEDIATION_EVALUATION_MANIFEST.json").read_text(encoding="utf-8"))
     rem_hashes = {doc["sha256"] for doc in rem_manifest["documents"].values()}
     assert len(rem_hashes) == 15
 

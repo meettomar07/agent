@@ -42,16 +42,19 @@ coverage.xml
 *.py,cover
 .hypothesis/
 
-# SQLite databases: ignore all runtime / debug databases except baseline testkart.db
+# Runtime databases
 *.db
-!data/testkart.db
 *.db-journal
 *.db-wal
 *.db-shm
 *.lock
 
-# Document storage
-data/documents/
+# Local runtime data and one-off scratch work
+/data/*
+!/data/README.md
+/scratch/
+/reports/
+*.log
 
 # Environment secrets
 .env
@@ -65,3 +68,9 @@ data/documents/
 *~
 .DS_Store
 Thumbs.db
+
+# Legacy generated outputs belong outside the repository root
+/*.csv
+/*_REPORT.md
+/*_EVALUATION.md
+/*_MANIFEST.json

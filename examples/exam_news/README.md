@@ -12,7 +12,7 @@ An automated pass does not count as human approval. The output preserves source 
 
 ## Source identity
 
-Snapshots are under `data/development_notices/`.
+Snapshots are under `tests/fixtures/documents/development_notices/`.
 
 | Snapshot | Official source | SHA-256 |
 | --- | --- | --- |
