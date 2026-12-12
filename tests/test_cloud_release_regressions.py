@@ -15,6 +15,12 @@ from testkart_intelligence.registry.service import seed_sources_if_empty
     'National Teachers Eligibility Test (NTET) 2026 Application Form',
     'Biotechnology Eligibility Test (BET) 2026 Applications',
     'Graduate Aptitude Test - Biotechnology (GAT-B) 2026',
+    'Inviting Online Applications for Graduate Pharmacy Aptitude Test (GPAT)-2022',
+    'Inviting Applications for ICAR [AIEEA(PG) and AICE JRF/SRF(Ph.D)] Entrance Examinations - 2026',
+    'Inviting Online Applications for Biomedical Research Eligibility Test (BRET) 2024',
+    'Inviting Online Application for IIFT MBA(IB) 2022-24',
+    'Inviting Online Application for Lakshmibai National Institute of Physical Education (LNIPE) -2021',
+    'For Inviting Online Applications for National Aptitude Test-2021 Pilot Launch',
 ])
 def test_admission_application_is_never_a_recruitment(title):
     assert NoticeClassifier.classify(title=title) == NoticeCategory.ADMISSION_OR_ENTRANCE_EXAM

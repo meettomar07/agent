@@ -103,6 +103,10 @@ class NoticeClassifier:
     # Priority 2.7: Admissions and Entrance Examinations (Takes strict precedence over employment recruitment)
     KEYWORDS_ADMISSION = [
         r"\b(?:cmat|jipmat|gat[- ]?b|bet|ntet|nchm[- ]?jee)\b",
+        r"\b(?:gpat|bret|aieea)\b",
+        r"\biift\s+mba\b",
+        r"\bnational\s+aptitude\s+test\b",
+        r"\blnipe\b(?!.*\b(?:recruitment|posts?|vacanc(?:y|ies))\b)",
         r"\badmission\s+test\b",
         r"\bbiotechnology\s+eligibility\s+test\b",
         r"\bnational\s+teachers?\s+eligibility\s+test\b",
@@ -111,7 +115,7 @@ class NoticeClassifier:
         r"\badmission\s+notification\b",
         r"\badmissions?\s+to\b",
         r"\badmissions?\s+into\b",
-        r"\bentrance\s+(?:examination|exam|test)\b",
+        r"\bentrance\s+(?:examinations?|exams?|tests?)\b",
         r"\brash?triya\s+indian\s+military\b",
         r"\brimc\b",
         r"\bsainik\s+school\b",
