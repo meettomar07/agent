@@ -29,7 +29,7 @@
   async function readResponse(response) {
     let data;
     try { data = await response.json(); }
-    catch (_) { throw new Error(`Server request failed (HTTP ${response.status}). Try scanning again.`); }
+    catch (_) { throw new Error(`The scan API returned an unexpected response (HTTP ${response.status}). Reload the page; if this continues, check deployment routing.`); }
     if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
     return data;
   }

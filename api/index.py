@@ -1,6 +1,7 @@
 import os
 import sys
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode
 from fastapi import Request
 from fastapi.responses import RedirectResponse
 
@@ -30,6 +31,18 @@ from testkart_intelligence.api.app import app
 @app.middleware("http")
 async def normalize_vercel_paths(request: Request, call_next):
     path = request.scope.get("path", "")
+    # Vercel rewrites replace the ASGI path with the function destination.
+    # Carry the original route explicitly rather than rendering '/' for every URL.
+    query = parse_qsl(request.scope.get("query_string", b"").decode("utf-8"), keep_blank_values=True)
+    route = next((value for key, value in query if key == "__route"), None)
+    if path in ("/api/index.py", "/api/index") and route is not None:
+        if not route.startswith("/") or route.startswith("//") or "\x00" in route:
+            from fastapi.responses import JSONResponse
+            return JSONResponse({"detail": "Invalid application route"}, status_code=400)
+        request.scope["path"] = route
+        request.scope["raw_path"] = route.encode("utf-8")
+        request.scope["query_string"] = urlencode([(key, value) for key, value in query if key != "__route"]).encode("utf-8")
+        return await call_next(request)
     for prefix in ("/api/index.py", "/api/index"):
         if path == prefix:
             request.scope["path"] = "/"
