@@ -109,6 +109,17 @@ def test_scenario_1_all_major_fields_present_e2e(acceptance_env):
     assert art_id and arv_id and content_hash
 
     # 4. QA
+    qa_pass, qa_score, checks = env["qa_agent"].inspect_and_evaluate(arv_id)
+    # This archived PDF contains fragmented age tables. Automated approval must
+    # stop until the simulated test reviewer explicitly handles those warnings.
+    assert qa_pass is False
+    assert any(c.rule_name == "rule_source_table_layout" and not c.passed for c in checks)
+    with get_db(env["db_path"]) as conn:
+        layout_facts = conn.execute("SELECT id FROM extracted_facts WHERE notice_version_id = ? AND fact_key = 'article_section_review'", (v_id,)).fetchall()
+    assert layout_facts
+    for fact in layout_facts:
+        env["service"].confirm_fact(fact["id"], reviewer_email="test-reviewer@example.com")
+    art_id, arv_id, content_hash = env["writer"].draft_article("not_s1")
     qa_pass, qa_score, _ = env["qa_agent"].inspect_and_evaluate(arv_id)
     assert qa_pass is True
     assert qa_score >= 85.0

@@ -33,7 +33,7 @@
     "listing_url": "https://nta.ac.in/NoticeBoardArchive",
     "retrieval_method": "html_scrape",
     "verification_status": "VERIFIED",
-    "enabled": false
+    "enabled": true
   },
   {
     "id": "src_uppsc",

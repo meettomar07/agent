@@ -26,6 +26,15 @@ from testkart_intelligence.security.allowlist import SecurityValidationError, is
 class DiscoveryEngine:
     """Orchestrates scheduled and manual scans across official government portals."""
 
+    NEWS_CATEGORIES = frozenset({
+        NoticeCategory.RECRUITMENT_NOTIFICATION, NoticeCategory.RECRUITMENT_ADDENDUM,
+        NoticeCategory.APPLICATION_WINDOW_UPDATE, NoticeCategory.EXAM_DATE_ANNOUNCEMENT,
+        NoticeCategory.ADMIT_CARD_RELEASE, NoticeCategory.ANSWER_KEY, NoticeCategory.EXAM_RESULT,
+        NoticeCategory.CUTOFF_RELEASE, NoticeCategory.CORRIGENDUM,
+        NoticeCategory.ADMISSION_OR_ENTRANCE_EXAM, NoticeCategory.CANCELLATION_NOTICE,
+        NoticeCategory.SYLLABUS_UPDATE,
+    })
+
     def __init__(
         self,
         db_path: Optional[Union[Path, str]] = None,
@@ -218,26 +227,23 @@ class DiscoveryEngine:
                 return False
 
         url = notice["normalized_url"]
-        content_bytes = b""
-        content_type = "text/html"
-
-        if url:
-            try:
-                content_bytes, content_type, final_url, _ = self.fetcher.fetch(url)
-            except Exception as exc:
-                logger.info("Direct fetch for %s failed (%s); generating synthetic container", url, exc)
-                content_bytes = f"<html><body><h1>{notice['authority_name']}</h1><h2>{notice['title']}</h2><p>Official notice link: {url}</p></body></html>".encode("utf-8")
-                content_type = "text/html"
-        else:
-            content_bytes = f"<html><body><h1>{notice['authority_name']}</h1><h2>{notice['title']}</h2></body></html>".encode("utf-8")
-            content_type = "text/html"
+        if not url:
+            logger.warning("Notice %s has no official document URL", notice_id)
+            return False
+        try:
+            content_bytes, content_type, final_url, _ = self.fetcher.fetch(url)
+        except Exception as exc:
+            logger.warning("Official document fetch failed for %s: %s", notice_id, exc)
+            with get_db(self.db_path) as conn:
+                conn.execute("UPDATE canonical_notices SET status = 'EXTRACTION_FAILED' WHERE id = ?", (notice_id,))
+            return False
 
         v_agent = VerificationAgent(self.db_path)
         try:
             version_id, facts = v_agent.process_and_verify_document(
                 notice_id=notice_id,
                 doc_bytes=content_bytes,
-                doc_url=url or "https://gov.in",
+                doc_url=final_url,
                 content_type=content_type,
             )
         except Exception as exc:
@@ -337,18 +343,19 @@ class DiscoveryEngine:
                         cand_title = cand.get("title", "")
                         cand_url = cand.get("url", "")
 
-                        # Filter out historical archive notices from past years prior to current live cycle
-                        past_years = [int(y) for y in re.findall(r"\b(19\d\d|200\d|201\d|202[0-4])\b", cand_title)]
-                        has_live_year = bool(re.search(r"\b(2026|2027|2028)\b", cand_title))
-                        is_archive_url = bool(re.search(r"/(archive|archived|previous|old_advertisements?|old_notices?)/", cand_url, re.I))
-                        if is_archive_url or (past_years and not has_live_year):
+                        cand_category = NoticeClassifier.classify(title=cand_title, url=cand_url)
+                        allowed = (
+                            cand_category == NoticeCategory.RECRUITMENT_NOTIFICATION
+                            if use_recruitment_only else cand_category in self.NEWS_CATEGORIES
+                        )
+                        if not allowed:
                             total_filtered_non_recruitment += 1
                             continue
 
-                        cand_category = NoticeClassifier.classify(cand_title, cand_url)
-                        if use_recruitment_only and cand_category != NoticeCategory.RECRUITMENT_NOTIFICATION:
-                            total_filtered_non_recruitment += 1
-                            continue
+                        published, _, _, recency = NoticeClassifier.extract_dates(
+                            title=cand_title, url=cand_url,
+                            facts={'publication_date': cand.get('published_date')},
+                        )
 
                         match_type, existing_id, last_v_num = dedup.evaluate_candidate(
                             source_id=source_id,
@@ -364,8 +371,8 @@ class DiscoveryEngine:
                                 INSERT INTO canonical_notices (
                                     id, source_id, authority_name, notice_number,
                                     title, normalized_url, category, state, classification, status,
-                                    first_discovered_at, last_updated_at
-                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DISCOVERED', ?, ?)
+                                    published_date, recency_status, first_discovered_at, last_updated_at
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DISCOVERED', ?, ?, ?, ?)
                                 """,
                                 (
                                     notice_id,
@@ -377,13 +384,16 @@ class DiscoveryEngine:
                                     category,
                                     state,
                                     cand_category.value,
+                                    published,
+                                    recency,
                                     check_time_iso,
                                     check_time_iso,
                                 ),
                             )
                             source_notices_found += 1
                             total_new_notices += 1
-                            discovered_notice_ids.append(notice_id)
+                            if recency not in ('HISTORICAL', 'EXPIRED'):
+                                discovered_notice_ids.append(notice_id)
 
                         elif match_type == MatchType.REVISION and existing_id:
                             # Flag existing canonical notice as REVISION_DETECTED
@@ -398,6 +408,9 @@ class DiscoveryEngine:
                             )
                             source_notices_found += 1
                             total_revisions += 1
+                        elif match_type == MatchType.UNCHANGED and existing_id and last_v_num == 0:
+                            if recency not in ('HISTORICAL', 'EXPIRED'):
+                                discovered_notice_ids.append(existing_id)
 
                     # Record source scan log
                     status = "SUCCESS_NEW" if source_notices_found > 0 else "SUCCESS_NO_NEW"
@@ -432,7 +445,7 @@ class DiscoveryEngine:
 
                 self.registry.record_scan_result(source_id, success=False, error_message=err_msg)
 
-        # Auto-enrich newly discovered notices via API so no exams are left empty-handed
+        # Extract current candidates and retry entries with no successful document version.
         total_enriched = 0
         if auto_enrich and discovered_notice_ids:
             logger.info("Auto-enriching %d discovered notices via API...", len(discovered_notice_ids))

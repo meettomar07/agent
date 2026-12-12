@@ -90,6 +90,7 @@ class FactExtractor:
     ]
 
     PUBLICATION_DATE_PATTERNS = [
+        r"(?:^|[\r\n])\s*PUBLIC\s+NOTICE\s*[\r\n]+\s*([0-9]{1,2}(?:st|nd|rd|th)?[\/\.\-][0-9]{1,2}[\/\.\-][0-9]{4}|[0-9]{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+[0-9]{4})",
         r"(?:date\s*of\s*(?:notification|issue|advertisement)|notification\s*date|notice\s*dated?|advt\.?\s*date)\s*[:\-–]?\s*([0-9]{1,2}(?:st|nd|rd|th)?[\/\.\-][0-9]{1,2}[\/\.\-][0-9]{4}|[0-9]{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+[0-9]{4})",
         r"(?:New\s+Delhi|Prayagraj|Patna|Chennai|Bhopal|Bengaluru|Chandigarh|Kolkata)[,\s]+dated\s*(?:the\s*)?([0-9]{1,2}(?:st|nd|rd|th)?[\/\.\-][0-9]{1,2}[\/\.\-][0-9]{4}|[0-9]{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+[0-9]{4})",
         r"(?:^|[\r\n])\s*(?:Dated|Date)\s*[:\-–]\s*([0-9]{1,2}(?:st|nd|rd|th)?[\/\.\-][0-9]{1,2}[\/\.\-][0-9]{4}|[0-9]{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+[0-9]{4})",
@@ -138,6 +139,7 @@ class FactExtractor:
     ]
 
     EXAM_DATE_PATTERNS = [
+        r"(?:date\s+of\s+(?:the\s+)?exam(?:ination)?|examination\s+dates)\s*[:|\-]?\s*([^\n\r]{0,100}20[0-9]{2})",
         # 1. Header or Label followed by colon or dash
         r"(?:Dates?\s*(?:and\s*Time\s*)?of\s*(?:[A-Za-z\(\)\/\s]{0,40})?Examination|Revised\s*(?:examination\s*)?schedule|Schedule\s*of\s*(?:tier[- ]?[a-zA-Z0-9]+\s*)?(?:\([^\)]+\)\s*)?(?:[A-Za-z0-9\(\)\/\s\-]{0,40})?Examination|Schedule\s*of\s*(?:tier[- ]?[a-zA-Z0-9]+\s*)?(?:\([^\)]+\)\s*)?|Examination\s*Schedule|Time\s*Table|Schedule\s*of\s*CBT|CBT\s*Date|Date\s*of\s*Screening\s*Examination)\s*[\):\-–]?\s*([0-9]{1,2}(?:st|nd|rd|th)?[\/\.\-][0-9]{1,2}[\/\.\-][0-9]{4}|[0-9]{1,2}(?:st|nd|rd|th)?\s+(?:to|-)\s+[0-9]{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+[0-9]{4}|[0-9]{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+[0-9]{4}(?:\s*(?:to|-)\s*[0-9]{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+[0-9]{4})?|(?:[0-9]{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+[0-9]{4}\s+and\s+[0-9]{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+[0-9]{4})|(?:(?:[0-9]{1,2}(?:st|nd|rd|th)?[,\s]+)+(?:and\s+)?[0-9]{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+[0-9]{4})|(?:[A-Za-z]+,?\s+[0-9]{4})|(?:[A-Za-z]+[- ][A-Za-z]+,?\s+[0-9]{4}))",
         # 2. Prose sentence: "The Examination will be held on ...", "is scheduled to be held on ...", "conducted from ..."
@@ -1453,6 +1455,9 @@ class FactExtractor:
                         break
                 if qual_found:
                     break
+
+        from testkart_intelligence.extraction.article_sections import extract_article_sections
+        facts.extend(extract_article_sections(pages, doc_hash=doc_hash, source_url=official_url, notice_title=notice_title))
 
         # 17. Optional AI suggestions for fields missing from document extraction.
         if settings.AI_PROVIDER == "gemini":

@@ -378,9 +378,10 @@ def test_controlled_approval_invalidation_workflow(remed_test_db: Path):
         v1_approvals = conn.execute("SELECT id, article_version_id, content_hash FROM approval_records WHERE article_version_id = ?", (arv1_id,)).fetchall()
         assert len(v1_approvals) == 1
         v1_appr_id = v1_approvals[0]["id"]
+        assert conn.execute("SELECT status FROM approval_records WHERE id = ?", (v1_appr_id,)).fetchone()[0] == "INVALIDATED"
 
     # 6. Verify MockPublisher strictly BLOCKS publication of Version 2 with old approval
-    with pytest.raises(MockPublishingError, match="Content hash mismatch"):
+    with pytest.raises(MockPublishingError, match="Cannot publish unapproved draft"):
         publisher.publish(
             article_version_id=arv2_id,
             content_hash=hash_v2,

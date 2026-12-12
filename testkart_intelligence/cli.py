@@ -46,7 +46,7 @@ def cmd_sources(args):
         print(f"Source {args.code} disabled: {ok}")
     elif args.action == "enable-all-india":
         res = service.enable_all_india_recruitment_sources()
-        print(f"Enabled {res['enabled_count']} Pan-India official job recruitment portals (entrance-only portals disabled):")
+        print(f"Enabled {res['enabled_count']} Pan-India official portals for the configured news scope:")
         for s in res["sources"]:
             print(f"  - [{s['code']:<10}] ({s['state']:<16}) {s['name']}")
 
@@ -176,9 +176,10 @@ def cmd_ingest(args):
         try:
             content_bytes, content_type, final_url, elapsed_ms = fetcher.fetch(url)
         except Exception as exc:
-            print(f"  -> Direct fetch notice link warning ({exc}); using official notice metadata container")
-            content_bytes = f"<html><body><h1>{auth}</h1><h2>{title}</h2><p>Official link: {url}</p></body></html>".encode("utf-8")
-            final_url = url or "https://gov.in"
+            print(f"  -> Official document unavailable: {exc}")
+            with get_db() as conn:
+                conn.execute("UPDATE canonical_notices SET status = 'EXTRACTION_FAILED' WHERE id = ?", (nid,))
+            continue
 
         try:
             v_id, facts = verifier.process_and_verify_document(

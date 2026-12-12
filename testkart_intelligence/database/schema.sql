@@ -185,6 +185,14 @@ CREATE TABLE IF NOT EXISTS article_versions (
 
 CREATE INDEX IF NOT EXISTS idx_article_versions_hash ON article_versions(content_hash);
 
+-- Exact official document versions used for each draft, including linked recruitment background.
+CREATE TABLE IF NOT EXISTS article_sources (
+    article_version_id TEXT NOT NULL REFERENCES article_versions(id) ON DELETE CASCADE,
+    notice_version_id TEXT NOT NULL REFERENCES notice_versions(id),
+    role TEXT NOT NULL CHECK(role IN ('PRIMARY', 'BACKGROUND')),
+    PRIMARY KEY(article_version_id, notice_version_id)
+);
+
 -- 9. QA Check Results
 CREATE TABLE IF NOT EXISTS qa_results (
     id TEXT PRIMARY KEY,

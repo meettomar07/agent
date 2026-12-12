@@ -1,0 +1,79 @@
+# {{ article_title }}
+
+**{{ facts.recruiting_authority or notice.authority_name }}** has published an update concerning **{{ short_name }}**{% if facts.notice_number %} under Advertisement / Notice No. **{{ facts.notice_number }}**{% endif %}.{% if facts.total_vacancies %} The notice lists **{{ facts.total_vacancies }} vacancies**.{% endif %}{% if facts.application_end_date and notice.classification == 'RECRUITMENT_NOTIFICATION' %} The application closing date is **{{ facts.application_end_date }}**.{% endif %}
+
+{% if notice.classification == 'CANCELLATION_NOTICE' %}
+> **CANCELLED / WITHDRAWN — Do Not Apply. Do Not Pay Fees:** The authority has issued a cancellation or withdrawal notice. Read its scope in the official document before taking further action.
+{% endif %}
+
+## {{ short_name }} – Overview
+
+| Particulars | Details |
+| :--- | :--- |
+| **Organisation** | {{ facts.recruiting_authority or notice.authority_name }} |
+| **Examination / Notice** | {{ (facts.exam_name or notice.title) | table_cell }} |
+{% for key, label in [('notice_number', 'Advertisement Number'), ('post_name', 'Post Name'), ('total_vacancies', 'Total Vacancies'), ('application_mode', 'Application Mode'), ('exam_mode', 'Examination Mode'), ('exam_duration', 'Examination Duration'), ('eligibility', 'Qualification'), ('age_limit', 'Age Limit'), ('salary_pay_scale', 'Salary'), ('selection_process', 'Selection Process')] %}
+{% set detailed = (key == 'eligibility' and 'content_eligibility' in facts) or (key == 'age_limit' and 'content_age' in facts) %}
+{% if facts.get(key) and not detailed %}| **{{ label }}** | {{ facts[key] | table_cell }} |
+{% endif %}{% endfor %}
+{% if notice.state %}| **Location / Jurisdiction** | {{ notice.state }} |
+{% endif %}| **Official Website** | [{{ portal_url }}]({{ portal_url }}) |
+
+## {{ short_name }} – Important Dates
+
+| Event | Date |
+| :--- | :--- |
+{% for key, label in [('publication_date', 'Notification Release Date'), ('application_start_date', 'Application Start Date'), ('application_end_date', 'Application Closing Date'), ('registration_end_date', 'Registration Closes'), ('application_submission_deadline', 'Final Form Submission Deadline'), ('fee_payment_deadline', 'Fee Payment Deadline'), ('correction_window_start_date', 'Correction Window Starts'), ('correction_window_end_date', 'Correction Window Ends'), ('city_intimation_date', 'Exam City Slip'), ('admit_card_date', 'Admit Card Release'), ('exam_date', 'Examination Date & Stages'), ('result_date', 'Result Declaration'), ('age_reference_date', 'Age Reference Date')] %}
+{% if facts.get(key) %}| **{{ label }}** | {{ facts[key] | table_cell }} |
+{% endif %}{% endfor %}
+{% if not facts.publication_date and not facts.application_start_date and not facts.application_end_date and not facts.exam_date and not facts.admit_card_date %}| **Schedule verification** | Requires Editor Review |
+{% endif %}
+
+{% for section in article_sections %}
+## {{ short_name }} – {{ section.label }}
+
+{% for block in section.blocks %}
+{{ block.text }}
+
+[Official source, page {{ block.page }}]({{ block.source_url }}{% if block.source_url.lower().split('?')[0].endswith('.pdf') %}#page={{ block.page }}{% endif %})
+
+{% endfor %}
+{% endfor %}
+{% set present_sections = article_sections | map(attribute='key') | list %}
+{% for section_key, fact_key, label in [('eligibility','eligibility','Eligibility Criteria'), ('age','age_limit','Age Limit and Relaxations'), ('fees','application_fee','Application Fee'), ('selection','selection_process','Selection Process'), ('salary','salary_pay_scale','Salary')] %}
+{% if facts.get(fact_key) and section_key not in present_sections %}
+## {{ short_name }} – {{ label }}
+
+{{ facts[fact_key] }}
+
+{% endif %}{% endfor %}
+{% if notice.classification in ['INTERNAL_CIRCULAR','DEPUTATION_NOTICE'] %}
+## Eligibility Restriction
+
+This is an internal departmental / deputation notice for eligible serving personnel applying through the proper official channel. It is **NOT open to direct public applications**.
+{% endif %}
+
+## {{ short_name }} – Important Links
+
+| Description | Official Link |
+| :--- | :--- |
+| **Official Notification / Update** | [Read the official document]({{ facts.official_source_url or notice.normalized_url }}) |
+{% if facts.apply_online_url %}| **Application / Candidate Portal** | [Open the official portal]({{ facts.apply_online_url }}) |
+{% endif %}| **Official Website** | [{{ portal_url }}]({{ portal_url }}) |
+{% if background_url %}| **Original Recruitment Notification** | [Read the recruitment details]({{ background_url }}) |
+{% endif %}
+## Frequently Asked Questions (FAQs)
+
+{% if facts.total_vacancies %}**How many vacancies are listed in this notice?**
+The notice lists **{{ facts.total_vacancies }} vacancies**.
+
+{% endif %}{% if facts.application_end_date %}**What is the application closing date?**
+The notified application closing date is **{{ facts.application_end_date }}**.
+
+{% endif %}{% if facts.exam_date %}**What examination schedule is given in the notice?**
+The examination schedule is **{{ facts.exam_date }}**. Check the official document for the paper or stage applicable to you.
+
+{% endif %}**Where can I check the official details and later updates?**
+Use the official document and the issuing authority's website linked above. Check the latest corrigendum before applying or travelling for an examination.
+
+**Official Source:** {{ facts.recruiting_authority or notice.authority_name }}. Prepared for Testkart editorial review.

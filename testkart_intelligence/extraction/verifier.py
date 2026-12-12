@@ -84,6 +84,29 @@ class VerificationAgent:
                 (notice_id, doc_hash),
             ).fetchone()
             if existing:
+                # Upgrade older ingestions with newly supported source sections only.
+                # Existing scalar corrections and reviewer decisions remain authoritative.
+                from testkart_intelligence.extraction.article_sections import extract_article_sections
+                metadata = conn.execute("SELECT title, status FROM canonical_notices WHERE id = ?", (notice_id,)).fetchone()
+                stored = conn.execute("SELECT fact_key, fact_value, page_number FROM extracted_facts WHERE notice_version_id = ?", (existing["id"],)).fetchall()
+                identities = {(f["fact_key"], f["fact_value"], f["page_number"]) for f in stored}
+                known_keys = {f["fact_key"] for f in stored}
+                sections = extract_article_sections(pages, doc_hash=doc_hash, source_url=doc_url,
+                                                    notice_title=metadata["title"] if metadata else "")
+                if not metadata or 'BLOCKED' in metadata['status'] or 'FLAGGED' in metadata['status'] or metadata['status'] == 'HUMAN_REVIEW_REQUIRED':
+                    sections = []
+                additions = [f for f in sections
+                             if (f.key, f.value, f.page_number) not in identities
+                             and (f.key.startswith("content_") or f.key not in known_keys)]
+                for fact in self._verify_and_cross_check_facts(additions, full_text):
+                    conn.execute("""INSERT INTO extracted_facts
+                        (id, notice_version_id, fact_key, fact_value, normalized_value, extraction_method,
+                         confidence, evidence_text, page_number, verified_status, verification_notes, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (f"fct_{uuid.uuid4().hex[:12]}", existing["id"], fact.key, fact.value,
+                         fact.normalized_value, fact.extraction_method, fact.confidence,
+                         fact.evidence_text, fact.page_number, fact.status, fact.notes,
+                         datetime.now(timezone.utc).isoformat()))
                 stored_facts = conn.execute(
                     "SELECT * FROM extracted_facts WHERE notice_version_id = ? ORDER BY rowid",
                     (existing["id"],),
@@ -385,6 +408,16 @@ class VerificationAgent:
 
         # Check 1: Existence of supporting quote in full document text (for document-extracted facts)
         for fact in facts:
+            date_keys = {
+                'publication_date', 'application_start_date', 'application_end_date', 'exam_date',
+                'admit_card_date', 'result_date', 'fee_payment_deadline', 'city_intimation_date',
+                'registration_end_date', 'application_submission_deadline',
+                'correction_window_start_date', 'correction_window_end_date', 'age_reference_date',
+            }
+            if fact.key in date_keys and fact.status == 'VERIFIED' and not fact.normalized_value:
+                if not re.search(r'to be announced|not yet announced|will be notified|awaited', fact.value, re.I):
+                    fact.status = 'UNVERIFIED'
+                    fact.notes = 'Date could not be normalized from the source value; editorial review required'
             if fact.key in ("recruiting_authority", "official_source_url"):
                 # Registry facts are verified via official domain allowlist
                 continue

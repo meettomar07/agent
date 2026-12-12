@@ -169,7 +169,9 @@ class SourceRegistryService:
             return cursor.rowcount > 0
 
     def enable_all_india_recruitment_sources(self) -> Dict[str, Any]:
-        """Enable all verified Pan-India official job recruitment portals and disable entrance-only portals."""
+        """Enable verified portals for the configured recruitment or exam-news scope."""
+        from testkart_intelligence.config import settings
+        recruitment_only = int(settings.RECRUITMENT_ONLY_MODE)
         now_iso = datetime.now(timezone.utc).isoformat()
         with get_db(self.db_path) as conn:
             seed_sources_if_empty(conn)
@@ -178,18 +180,18 @@ class SourceRegistryService:
                 """
                 UPDATE official_sources
                 SET enabled = 1, updated_at = ?
-                WHERE verification_status = 'VERIFIED' AND code != 'NTA'
+                WHERE verification_status = 'VERIFIED' AND (? = 0 OR code != 'NTA')
                 """,
-                (now_iso,),
+                (now_iso, recruitment_only),
             )
             # Disable non-recruitment / entrance-only portals (NTA) and unverified roadmap portals
             conn.execute(
                 """
                 UPDATE official_sources
                 SET enabled = 0, updated_at = ?
-                WHERE code = 'NTA' OR verification_status != 'VERIFIED'
+                WHERE (? = 1 AND code = 'NTA') OR verification_status != 'VERIFIED'
                 """,
-                (now_iso,),
+                (now_iso, recruitment_only),
             )
             enabled = conn.execute(
                 "SELECT code, name, state FROM official_sources WHERE enabled = 1 ORDER BY state, code"

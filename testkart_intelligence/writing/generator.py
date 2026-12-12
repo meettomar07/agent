@@ -12,6 +12,7 @@ from jinja2 import Environment, FileSystemLoader
 from testkart_intelligence.config import settings
 from testkart_intelligence.database.connection import get_db
 from testkart_intelligence.classification.classifier import NoticeCategory
+from testkart_intelligence.extraction.article_sections import SECTION_LABELS
 
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
@@ -25,6 +26,11 @@ def generate_slug(title: str, authority: str) -> str:
     return slug[:100]
 
 
+def markdown_cell(value):
+    """Keep a sourced scalar inside one Markdown table cell."""
+    return " ".join(str(value).split()).replace("|", "\\|")
+
+
 class WritingAgent:
     """Generates factual, SEO-ready blog drafts using verified facts only."""
 
@@ -36,6 +42,7 @@ class WritingAgent:
             trim_blocks=True,
             lstrip_blocks=True,
         )
+        self.jinja_env.filters['table_cell'] = markdown_cell
 
     def select_template(self, classification: str) -> str:
         """Select the appropriate template based on notice classification."""
@@ -106,7 +113,8 @@ class WritingAgent:
             # 3. Fetch verified facts (preferring editor-corrected value if present)
             facts_cursor = conn.execute(
                 """
-                SELECT fact_key, fact_value, corrected_value, verified_status
+                SELECT fact_key, fact_value, corrected_value, verified_status, page_number, evidence_text,
+                       (SELECT document_url FROM notice_versions WHERE id = notice_version_id) AS source_url
                 FROM extracted_facts
                 WHERE notice_version_id = ? AND verified_status IN ('VERIFIED', 'CONFIRMED')
                   AND (extraction_method NOT IN ('AI_ENRICHED', 'HYBRID_RECRUITMENT_INTEL')
@@ -114,10 +122,47 @@ class WritingAgent:
                 """,
                 (notice_version_id,),
             )
+            fact_records = facts_cursor.fetchall()
+            source_versions = [(notice_version_id, 'PRIMARY')]
+            background_url = None
+            if notice_row['parent_notice_id'] and (notice_row['relation_confidence'] or 0) >= 0.9:
+                parent_version = conn.execute(
+                    "SELECT id, document_url FROM notice_versions WHERE notice_id = ? ORDER BY version_number DESC LIMIT 1",
+                    (notice_row['parent_notice_id'],),
+                ).fetchone()
+                if parent_version:
+                    background_keys = {
+                        'total_vacancies', 'post_name', 'eligibility', 'age_limit', 'application_fee',
+                        'salary_pay_scale', 'selection_process', 'content_vacancies', 'content_eligibility',
+                        'content_age', 'content_fees', 'content_salary', 'content_selection',
+                        'content_pattern', 'content_syllabus',
+                    }
+                    background_facts = conn.execute(
+                        """SELECT *, ? AS source_url FROM extracted_facts
+                           WHERE notice_version_id = ? AND verified_status IN ('VERIFIED','CONFIRMED')
+                             AND (extraction_method NOT IN ('AI_ENRICHED','HYBRID_RECRUITMENT_INTEL') OR is_confirmed = 1)""",
+                        (parent_version['document_url'], parent_version['id']),
+                    ).fetchall()
+                    existing_keys = {f['fact_key'] for f in fact_records}
+                    inherited = [f for f in background_facts if f['fact_key'] in background_keys and f['fact_key'] not in existing_keys]
+                    if inherited:
+                        fact_records = inherited + fact_records
+                        source_versions.append((parent_version['id'], 'BACKGROUND'))
+                        background_url = parent_version['document_url']
             facts = {
                 f["fact_key"]: (f["corrected_value"] or f["fact_value"])
-                for f in facts_cursor.fetchall()
+                for f in fact_records
             }
+            if not facts.get('eligibility') and facts.get('eligibility_qualification'):
+                facts['eligibility'] = facts['eligibility_qualification']
+            article_sections = []
+            for key, label in SECTION_LABELS.items():
+                blocks = [
+                    {"text": f["corrected_value"] or f["fact_value"], "page": f["page_number"], "source_url": f["source_url"]}
+                    for f in fact_records if f["fact_key"] == f"content_{key}"
+                ]
+                if blocks:
+                    article_sections.append({"key": key, "label": label, "blocks": blocks})
 
             # Derive clean portal URL, short exam name, and SEO article title
             raw_url = facts.get("official_source_url") or notice_row["normalized_url"] or ""
@@ -156,6 +201,8 @@ class WritingAgent:
                 short_name=short_name,
                 portal_url=portal_url,
                 article_title=article_title,
+                article_sections=article_sections,
+                background_url=background_url,
             ).strip()
 
             # 5. Compute content hash
@@ -165,9 +212,9 @@ class WritingAgent:
             slug = generate_slug(article_title, "")
             meta_desc = (
                 facts.get("meta_description")
-                or f"{article_title}. Check official overview, important dates, eligibility, fee, selection process and official portal links."
+                or f"{article_title}. Read the official update, verified dates, candidate instructions and source links."
             )
-            keywords = f"{notice_row['authority_name']}, {notice_row['category']}, {short_name}, govt jobs, exam notification"
+            keywords = f"{notice_row['authority_name']}, {notice_row['category']}, {short_name}, exam news, official notification"
 
             # 7. Check if article already exists for this notice
             art_row = conn.execute(
@@ -177,6 +224,12 @@ class WritingAgent:
 
             if art_row:
                 article_id = art_row["id"]
+                conn.execute(
+                    """UPDATE approval_records SET status = 'INVALIDATED'
+                       WHERE article_version_id IN (SELECT id FROM article_versions WHERE article_id = ?)
+                         AND status IN ('PENDING', 'APPROVED')""",
+                    (article_id,),
+                )
                 # Invalidate prior approval/QA status on revision: reset to DRAFT
                 conn.execute(
                     """
@@ -232,6 +285,10 @@ class WritingAgent:
             )
 
             # Update current version on blog article
+            conn.executemany(
+                "INSERT INTO article_sources (article_version_id, notice_version_id, role) VALUES (?, ?, ?)",
+                [(art_version_id, source_id, role) for source_id, role in source_versions],
+            )
             conn.execute(
                 "UPDATE blog_articles SET current_version_id = ? WHERE id = ?",
                 (art_version_id, article_id),

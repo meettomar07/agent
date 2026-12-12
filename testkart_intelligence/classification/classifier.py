@@ -5,6 +5,8 @@ from datetime import datetime, date, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 import sqlite3
+import json
+import uuid
 
 from testkart_intelligence.database.connection import get_db
 
@@ -17,6 +19,7 @@ class NoticeCategory(str, Enum):
     ADMIT_CARD_RELEASE = "ADMIT_CARD_RELEASE"
     ANSWER_KEY = "ANSWER_KEY"
     EXAM_RESULT = "EXAM_RESULT"
+    CUTOFF_RELEASE = "CUTOFF_RELEASE"
     CORRIGENDUM = "CORRIGENDUM"
     ADMISSION_OR_ENTRANCE_EXAM = "ADMISSION_OR_ENTRANCE_EXAM"
     INTERNAL_CIRCULAR = "INTERNAL_CIRCULAR"
@@ -73,6 +76,7 @@ class NoticeClassifier:
     KEYWORDS_INTERNAL_CIRCULAR = [
         r"\bldce\b",
         r"\blimited\s+departmental\b",
+        r"\bdepartmental\s+(?:typing|skill|stenograph)\b",
         r"\blimited\s+departmental\s+competitive\s+examination\b",
         r"\bdepartmental\s+competitive\s+examination\b",
         r"\bdepartmental\s+examination\b",
@@ -98,6 +102,7 @@ class NoticeClassifier:
 
     # Priority 2.7: Admissions and Entrance Examinations (Takes strict precedence over employment recruitment)
     KEYWORDS_ADMISSION = [
+        r"\b(?:t[- ]?tet|teacher(?:s')?\s+eligibility\s+test|tripura\s+tet)\b",
         r"\badmission\s+notice\b",
         r"\badmission\s+notification\b",
         r"\badmissions?\s+to\b",
@@ -142,6 +147,8 @@ class NoticeClassifier:
         r"\blist\s+of\s+(?:eligible\s+|shortlisted\s+)?candidates\b",
         r"\bselection\s+panel\b",
         r"\bappointment\s+letters?\b",
+        r"\brecommend(?:ation|ed)\s+for\s+appointment\b",
+        r"\brecommended\s+for\s+the\s+post\b",
     ]
 
     # Priority 4: Answer Keys & Response Sheets
@@ -169,6 +176,7 @@ class NoticeClassifier:
 
     # Priority 6: Application Window Updates & Date Extensions
     KEYWORDS_APPLICATION_UPDATE = [
+        r"\b(?:edit|correction)\s+window\b",
         r"\blast\s+date\s+extended\b",
         r"\bextension\s+of\s+(?:last\s+)?date\b",
         r"\bapplication\s+window\s+re-?opened\b",
@@ -282,6 +290,11 @@ class NoticeClassifier:
            the notice is routed to HUMAN_REVIEW_REQUIRED.
         4. Generic words like 'posts' alone cannot trigger RECRUITMENT_NOTIFICATION without active recruitment context.
         """
+        if content_snippet:
+            headline_category = cls.classify(title=title, url=url, authority_name=authority_name)
+            has_cancellation_conflict = any(re.search(pattern, content_snippet, re.I) for pattern in cls.KEYWORDS_CANCELLATION)
+            if not has_cancellation_conflict and headline_category not in (NoticeCategory.OTHER_ANNOUNCEMENT, NoticeCategory.HUMAN_REVIEW_REQUIRED):
+                return headline_category
         combined_text = f"{title} {url} {content_snippet}".lower()
         if not title.strip() and not content_snippet.strip():
             return NoticeCategory.HUMAN_REVIEW_REQUIRED
@@ -327,6 +340,9 @@ class NoticeClassifier:
             if re.search(pat, combined_text):
                 return NoticeCategory.APPLICATION_WINDOW_UPDATE
 
+        if re.search(r"\bcut[- ]?off\b", title, re.I) and not re.search(r"\bresult\b", title, re.I):
+            return NoticeCategory.CUTOFF_RELEASE
+
         # Step 4: Results & Merit Lists
         for pat in cls.KEYWORDS_RESULT:
             if re.search(pat, combined_text):
@@ -358,11 +374,11 @@ class NoticeClassifier:
 
         # Step 6.4: Admissions and Entrance Examinations (Strict precedence over employment recruitment)
         for pat in cls.KEYWORDS_ADMISSION:
-            if re.search(pat, combined_text):
+            if not is_exam_schedule_title and re.search(pat, combined_text):
                 return NoticeCategory.ADMISSION_OR_ENTRANCE_EXAM
 
         # Step 6.5: Vacancy-backed or application-schedule-backed recruitment takes priority over generic exam date mentions
-        if facts and (facts.get("total_vacancies") or (facts.get("application_start_date") and facts.get("application_end_date"))):
+        if not is_exam_schedule_title and facts and (facts.get("total_vacancies") or (facts.get("application_start_date") and facts.get("application_end_date"))):
             return NoticeCategory.RECRUITMENT_NOTIFICATION
 
         # Step 7: Exam Date Announcement / Schedule
@@ -386,7 +402,7 @@ class NoticeClassifier:
                 return NoticeCategory.RECRUITMENT_NOTIFICATION
 
         # Special Authority Rule: UPPSC active notifications portal listings with advt number
-        if authority_name == "Uttar Pradesh Public Service Commission" or "uppsc.up.nic.in" in url:
+        if "view_advertisement.aspx" in url.lower() and re.search(r"advertisement|recruitment", title, re.I):
             return NoticeCategory.RECRUITMENT_NOTIFICATION
 
         # Step 10: Secondary recruitment indicators - ONLY if backed by verified vacancies or application dates
@@ -431,6 +447,8 @@ class NoticeClassifier:
             NoticeCategory.ADMIT_CARD_RELEASE,
             NoticeCategory.ANSWER_KEY,
             NoticeCategory.EXAM_RESULT,
+            NoticeCategory.CUTOFF_RELEASE,
+            NoticeCategory.SYLLABUS_UPDATE,
         )
         if category not in LINKABLE_CATEGORIES:
             return (None, None, 0.0, "Notice category is not linkable to a parent recruitment notice")
@@ -441,7 +459,7 @@ class NoticeClassifier:
             FROM canonical_notices
             WHERE source_id = ?
               AND id != ?
-              AND classification = 'RECRUITMENT_NOTIFICATION'
+              AND classification IN ('RECRUITMENT_NOTIFICATION', 'ADMISSION_OR_ENTRANCE_EXAM')
             ORDER BY first_discovered_at DESC
             """,
             (source_id, notice_id),
@@ -514,7 +532,7 @@ class NoticeClassifier:
         """Classify canonical notice, attempt parent linking, and update database record."""
         row = conn.execute(
             """
-            SELECT cn.id, cn.title, cn.source_id, cn.notice_number, nv.raw_text
+            SELECT cn.id, cn.title, cn.source_id, cn.notice_number, cn.normalized_url, nv.raw_text
             FROM canonical_notices cn
             LEFT JOIN notice_versions nv ON nv.notice_id = cn.id
             WHERE cn.id = ?
@@ -530,17 +548,22 @@ class NoticeClassifier:
         # Load facts
         facts_cursor = conn.execute(
             """
-            SELECT ef.fact_key, ef.fact_value
+            SELECT ef.fact_key, COALESCE(ef.corrected_value, ef.fact_value) AS fact_value
             FROM extracted_facts ef
             JOIN notice_versions nv ON ef.notice_version_id = nv.id
-            WHERE nv.notice_id = ?
+            WHERE nv.id = (SELECT id FROM notice_versions WHERE notice_id = ? ORDER BY version_number DESC LIMIT 1)
+              AND ef.verified_status IN ('VERIFIED', 'CONFIRMED')
+              AND (ef.extraction_method NOT IN ('AI_ENRICHED','HYBRID_RECRUITMENT_INTEL') OR ef.is_confirmed = 1)
             """,
             (notice_id,),
         )
         facts = {f["fact_key"]: f["fact_value"] for f in facts_cursor.fetchall()}
 
         snippet = (row["raw_text"] or "")[:1500]
-        category = cls.classify(title=row["title"], content_snippet=snippet, facts=facts)
+        category = cls.classify(title=row["title"], content_snippet=snippet, facts=facts, url=row["normalized_url"])
+        pub_date, app_start, app_end, recency = cls.extract_dates(
+            title=row["title"], url=row["normalized_url"], facts=facts,
+        )
 
         # Attempt parent linking for linkable categories
         parent_id, rel_type, rel_conf, link_notes = cls.link_to_parent_notice(
@@ -559,6 +582,7 @@ class NoticeClassifier:
             """
             UPDATE canonical_notices
             SET classification = ?,
+                published_date = ?, application_start_date = ?, application_end_date = ?, recency_status = ?,
                 parent_notice_id = COALESCE(?, parent_notice_id),
                 relation_type = COALESCE(?, relation_type),
                 relation_confidence = COALESCE(?, relation_confidence),
@@ -579,6 +603,7 @@ class NoticeClassifier:
             """,
             (
                 category.value,
+                pub_date, app_start, app_end, recency,
                 parent_id,
                 rel_type,
                 rel_conf,
@@ -601,123 +626,42 @@ class NoticeClassifier:
         notice_number: Optional[str] = None,
         authority: str = "",
         ref_date: Optional[date] = None,
+        facts: Optional[Dict[str, Any]] = None,
     ) -> Tuple[Optional[str], Optional[str], Optional[str], str]:
         """Extract publication and application dates, and evaluate recency status."""
-        today = ref_date or date(2026, 10, 27)
+        from zoneinfo import ZoneInfo
+        from testkart_intelligence.config import settings
+        from testkart_intelligence.extraction.date_normalizer import DateNormalizer
 
-        nta_pat = re.compile(r"/(?:Notice_)?(20\d\d)(\d{2})(\d{2})\d{4,6}\.pdf", re.IGNORECASE)
-        nta_cdn_pat = re.compile(r"/uploads/(20\d\d)/(\d{2})/(20\d\d)(\d{2})(\d{2})", re.IGNORECASE)
-        dd_mm_yyyy_pat = re.compile(r"\b(\d{1,2})[/-](\d{1,2})[/-](20\d\d)\b")
-        compact_date_pat = re.compile(r"[_\-](\d{2})(\d{2})(20\d\d)\b")
-        year_pat = re.compile(r"\b(20\d\d)\b")
-
-        pub_date = None
-        app_start = None
-        app_end = None
-        year = None
-
-        m_nta = nta_pat.search(url)
-        if m_nta:
-            y, m, d = m_nta.groups()
+        today = ref_date or datetime.now(ZoneInfo(settings.TIMEZONE)).date()
+        verified_dates = facts or {}
+        values = {}
+        for key in ("publication_date", "application_start_date", "application_end_date"):
+            value = verified_dates.get(key)
+            normalized = DateNormalizer.normalize_recruitment_value(key, value) if value else None
             try:
-                pub_date = f"{y}-{m.zfill(2)}-{d.zfill(2)}"
-                year = int(y)
-            except Exception:
-                pass
-
-        if not pub_date:
-            m_cdn = nta_cdn_pat.search(url)
-            if m_cdn:
-                y, m, y2, m2, d = m_cdn.groups()
-                try:
-                    pub_date = f"{y2}-{m2.zfill(2)}-{d.zfill(2)}"
-                    year = int(y2)
-                except Exception:
-                    pass
-
-        if not pub_date:
-            m_dm = dd_mm_yyyy_pat.search(url)
-            if m_dm:
-                d, m, y = m_dm.groups()
-                try:
-                    pub_date = f"{y}-{m.zfill(2)}-{d.zfill(2)}"
-                    year = int(y)
-                except Exception:
-                    pass
-
-        if not pub_date:
-            m_comp = compact_date_pat.search(url)
-            if m_comp:
-                d, m, y = m_comp.groups()
-                try:
-                    if 1 <= int(d) <= 31 and 1 <= int(m) <= 12:
-                        pub_date = f"{y}-{m.zfill(2)}-{d.zfill(2)}"
-                        year = int(y)
-                except Exception:
-                    pass
-
-        if not pub_date:
-            m_title_date = dd_mm_yyyy_pat.search(title)
-            if m_title_date:
-                d, m, y = m_title_date.groups()
-                try:
-                    pub_date = f"{y}-{m.zfill(2)}-{d.zfill(2)}"
-                    year = int(y)
-                except Exception:
-                    pass
-
-        # Authority-specific known deadlines
-        if "View_Advertisement.aspx?ID=307" in url:
-            pub_date = "2026-10-26"
-            app_start = "2026-10-26"
-            app_end = "2026-11-26"
-            year = 2026
-        elif "View_Advertisement.aspx?ID=558" in url:
-            pub_date = "2026-09-21"
-            app_start = "2026-09-21"
-            app_end = "2026-10-21"
-            year = 2026
-        elif "View_Advertisement.aspx?ID=560" in url:
-            pub_date = "2026-09-14"
-            app_start = "2026-09-14"
-            app_end = "2026-10-14"
-            year = 2026
-
-        if not year:
-            m_yr = year_pat.search(title) or year_pat.search(url)
-            if m_yr:
-                year = int(m_yr.group(1))
-
-        # Evaluate recency
+                values[key] = date.fromisoformat(normalized).isoformat() if normalized else None
+            except (TypeError, ValueError):
+                values[key] = None
+        pub_date = values["publication_date"]
+        app_start = values["application_start_date"]
+        app_end = values["application_end_date"]
         recency = "UNKNOWN"
-        if app_end:
-            try:
-                end_d = datetime.strptime(app_end, "%Y-%m-%d").date()
-                if end_d >= today:
-                    recency = "CURRENT"
-                else:
-                    recency = "EXPIRED"
-            except Exception:
-                recency = "UNKNOWN"
-        elif pub_date:
-            try:
-                pub_d = datetime.strptime(pub_date, "%Y-%m-%d").date()
-                if pub_d > today:
-                    recency = "UPCOMING"
-                elif pub_d.year >= 2026 and (today - pub_d).days <= 60:
-                    recency = "CURRENT"
-                elif pub_d.year == 2026 and (today - pub_d).days > 60:
-                    recency = "EXPIRED"
-                else:
-                    recency = "HISTORICAL"
-            except Exception:
-                recency = "UNKNOWN"
-        elif year:
-            if year >= 2026:
+        category = cls.classify(title=title, url=url)
+        if pub_date:
+            published = date.fromisoformat(pub_date)
+            if published > today:
+                recency = "UPCOMING"
+            elif (today - published).days <= 60:
                 recency = "CURRENT"
             else:
                 recency = "HISTORICAL"
-
+        if app_end and category == NoticeCategory.RECRUITMENT_NOTIFICATION:
+            recency = "CURRENT" if date.fromisoformat(app_end) >= today else "EXPIRED"
+        if recency == "UNKNOWN":
+            years = [int(y) for y in re.findall(r"\b20\d{2}\b", title)]
+            if years and max(years) < today.year - 1:
+                recency = "HISTORICAL"
         return pub_date, app_start, app_end, recency
 
     @classmethod
@@ -727,13 +671,16 @@ class NoticeClassifier:
         ref_date: Optional[date] = None,
     ) -> Dict[str, Any]:
         """Triage, classify, extract dates, and audit all discovered notices in the local database."""
-        today = ref_date or date(2026, 10, 27)
+        from zoneinfo import ZoneInfo
+        from testkart_intelligence.config import settings
+        from testkart_intelligence.discovery.parser import extract_advt_number
+        today = ref_date or datetime.now(ZoneInfo(settings.TIMEZONE)).date()
 
         with get_db(db_path) as conn:
             rows = conn.execute(
                 """
                 SELECT id, source_id, authority_name, notice_number, title, normalized_url,
-                       category, state, classification, status, first_discovered_at
+                       category, state, classification, status, first_discovered_at, triage_flag, triage_notes
                 FROM canonical_notices
                 """
             ).fetchall()
@@ -744,7 +691,7 @@ class NoticeClassifier:
             # Pre-compute title duplicates
             by_clean_title: Dict[str, List[Any]] = {}
             for r in rows:
-                ct = " ".join(r["title"].lower().split())
+                ct = (r["source_id"], " ".join(r["title"].lower().split()))
                 by_clean_title.setdefault(ct, []).append(r)
 
             duplicate_groups = {k: v for k, v in by_clean_title.items() if len(v) > 1}
@@ -754,15 +701,34 @@ class NoticeClassifier:
             authority_breakdown: Dict[str, Dict[str, int]] = {}
 
             updates = []
+            reviewed_ids = {
+                row['entity_id'] for row in conn.execute(
+                    "SELECT DISTINCT entity_id FROM audit_events WHERE action = 'NOTICE_FLAGGED_FOR_REVIEW'"
+                ).fetchall()
+            }
             for r in rows:
                 n_id = r["id"]
                 title = r["title"]
                 url = r["normalized_url"]
                 auth = r["authority_name"]
                 num = r["notice_number"] or ""
+                if not re.search(r"\d", num):
+                    num = extract_advt_number(title) or ""
+                conn.execute("UPDATE canonical_notices SET notice_number = ? WHERE id = ?", (num or None, n_id))
+                fact_rows = conn.execute(
+                    """SELECT ef.fact_key, COALESCE(ef.corrected_value, ef.fact_value) AS value
+                       FROM extracted_facts ef JOIN notice_versions nv ON nv.id = ef.notice_version_id
+                       WHERE nv.id = (SELECT id FROM notice_versions WHERE notice_id = ? ORDER BY version_number DESC LIMIT 1)
+                         AND ef.verified_status IN ('VERIFIED', 'CONFIRMED')
+                         AND (ef.extraction_method NOT IN ('AI_ENRICHED','HYBRID_RECRUITMENT_INTEL') OR ef.is_confirmed = 1)""",
+                    (n_id,),
+                ).fetchall()
+                verified_facts = {f["fact_key"]: f["value"] for f in fact_rows}
 
                 # 1. Classification
-                cat = cls.classify(title=title, url=url, authority_name=auth)
+                cat = cls.classify(title=title, url=url, authority_name=auth, facts=verified_facts)
+                if n_id in reviewed_ids:
+                    cat = NoticeCategory(r['classification'])
                 category_counts[cat.value] = category_counts.get(cat.value, 0) + 1
                 authority_breakdown.setdefault(auth, {})[cat.value] = authority_breakdown.setdefault(auth, {}).get(cat.value, 0) + 1
 
@@ -773,11 +739,12 @@ class NoticeClassifier:
                     notice_number=num,
                     authority=auth,
                     ref_date=today,
+                    facts=verified_facts,
                 )
                 recency_counts[recency] = recency_counts.get(recency, 0) + 1
 
                 # 3. Triage flag & notes
-                ct = " ".join(title.lower().split())
+                ct = (r["source_id"], " ".join(title.lower().split()))
                 t_flag = "NONE"
                 t_notes = None
 
@@ -792,10 +759,10 @@ class NoticeClassifier:
                     if len(years) > 1:
                         t_flag = "MULTI_YEAR_CYCLE"
                         t_notes = f"Recurring annual cycle ({len(group)} notices across years: {', '.join(sorted(years))})"
-                    elif "amendment" in ct or "reschedul" in ct or "extension" in ct:
+                    elif any(term in ct[1] for term in ("amendment", "reschedul", "extension")):
                         t_flag = "REVISION_SERIES"
                         t_notes = f"Sequential revisions / amendments series ({len(group)} notices)"
-                    else:
+                    elif n_id != min(group, key=lambda item: (item['first_discovered_at'], item['id']))['id']:
                         t_flag = "PROPOSED_DUPLICATE"
                         t_notes = f"Likely cross-page duplicate ({len(group)} notices with identical title)"
 
@@ -813,8 +780,8 @@ class NoticeClassifier:
                     a_start,
                     a_end,
                     recency,
-                    t_flag,
-                    t_notes,
+                    r['triage_flag'] if n_id in reviewed_ids else t_flag,
+                    r['triage_notes'] if n_id in reviewed_ids else t_notes,
                     n_id,
                 ))
 
@@ -832,6 +799,21 @@ class NoticeClassifier:
                 WHERE id = ?
                 """,
                 updates,
+            )
+            for r, update in zip(rows, updates):
+                number = conn.execute('SELECT notice_number FROM canonical_notices WHERE id = ?', (r['id'],)).fetchone()[0]
+                parent, relation, confidence, _ = cls.link_to_parent_notice(
+                    notice_id=r['id'], source_id=r['source_id'], title=r['title'],
+                    notice_number=number, category=NoticeCategory(update[0]), conn=conn,
+                )
+                conn.execute(
+                    'UPDATE canonical_notices SET parent_notice_id = ?, relation_type = ?, relation_confidence = ? WHERE id = ?',
+                    (parent, relation, confidence, r['id']),
+                )
+            conn.execute(
+                """INSERT INTO audit_events (id, entity_type, entity_id, action, actor, payload_json, timestamp)
+                   VALUES (?, 'catalog', 'official_notices', 'CATALOG_TRIAGED', 'system:triage', ?, ?)""",
+                (f'aud_{uuid.uuid4().hex[:12]}', json.dumps({'total_triaged': len(rows), 'categories': category_counts, 'recency': recency_counts}), datetime.now(timezone.utc).isoformat()),
             )
 
             return {

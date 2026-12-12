@@ -128,7 +128,7 @@ def test_notice_triage_recency_and_dates():
         ref_date=ref_date,
     )
     assert recency == "HISTORICAL"
-    assert pub == "2021-08-10"
+    assert pub is None  # A filename timestamp is not a verified publication date.
 
     # 2. Historical notice by year in title
     pub2, start2, end2, recency2 = NoticeClassifier.extract_dates(
@@ -143,14 +143,16 @@ def test_notice_triage_recency_and_dates():
         title="Combined Geo-Scientist Examination 2026",
         url="https://upsc.gov.in/geo_2026_10_15.pdf",
         ref_date=ref_date,
+        facts={"publication_date": "15/10/2026"},
     )
     assert recency3 == "CURRENT"
 
     # 4. Expired notice with past 2026 deadline
     pub4, start4, end4, recency4 = NoticeClassifier.extract_dates(
-        title="Notice 01/2026 Last Date: 15/02/2026",
+        title="Recruitment Notification 01/2026 Last Date: 15/02/2026",
         url="https://ssc.gov.in/notice.pdf",
         ref_date=ref_date,
+        facts={"application_end_date": "15/02/2026"},
     )
     assert recency4 == "EXPIRED"
 
@@ -169,20 +171,20 @@ def test_triage_and_filter_views_via_api(triage_test_setup):
     client = TestClient(app)
 
     # 1. Filter by recency=CURRENT
-    resp = client.get("/editorial/notices?recency=CURRENT")
+    resp = client.get("/editorial/notices?view=all&recency=CURRENT")
     assert resp.status_code == 200
     html = resp.text
     assert "Central Armed Police Forces" in html
     assert "Conduct of Examination 2021" not in html
 
     # 2. Filter by authority=UPSC
-    resp = client.get("/editorial/notices?authority=UPSC")
+    resp = client.get("/editorial/notices?view=all&authority=UPSC")
     assert resp.status_code == 200
     assert "Union Public Service Commission" in resp.text
     assert "National Testing Agency" not in resp.text
 
     # 3. Filter by category=RECRUITMENT_NOTIFICATION
-    resp = client.get("/editorial/notices?category=RECRUITMENT_NOTIFICATION")
+    resp = client.get("/editorial/notices?view=all&category=RECRUITMENT_NOTIFICATION")
     assert resp.status_code == 200
     assert "Combined Higher Secondary Level" in resp.text
     assert "Conduct of Examination 2021" not in resp.text
